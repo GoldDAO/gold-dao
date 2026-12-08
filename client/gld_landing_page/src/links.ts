@@ -17,6 +17,9 @@ export const links = {
   proposals: `${NNS_DAPP}/proposals/?u=${SNS_ROOT}`,
   icpDashboard: `${ICP_DASHBOARD}/sns/${SNS_ROOT}`,
   x: 'https://x.com/goldaoapp',
+  // Community site about Gold DAO. The bare goldao.app has no DNS record, the
+  // site is only served on www.
+  goldaoApp: 'https://www.goldao.app',
   github: GITHUB,
   // The canister ids of every network, on the branch that production is built from
   githubCanisterIds: `${GITHUB}/blob/master/canister_ids.json`,
