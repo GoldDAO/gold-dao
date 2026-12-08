@@ -27,6 +27,43 @@ const steps = [
   }
 ]
 
+// Rising line chart for the goldao.app badge. goldao.app is a site of its own,
+// so the badge does not use its logo.
+const InsightsIcon = () => (
+  <svg
+    viewBox='0 0 24 24'
+    fill='none'
+    aria-hidden='true'
+    className='h-6 w-6 text-gold'
+  >
+    <path
+      d='M4 17l5-6 4 3 7-8'
+      stroke='currentColor'
+      strokeWidth='2'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+    />
+  </svg>
+)
+
+// Arrow at the end of a badge: the app opens in a new tab
+const ExternalArrow = () => (
+  <svg
+    viewBox='0 0 16 16'
+    fill='none'
+    aria-hidden='true'
+    className='ml-auto h-4 w-4 shrink-0 text-white/60'
+  >
+    <path
+      d='M5 11l6-6M6 5h5v5'
+      stroke='currentColor'
+      strokeWidth='1.5'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+    />
+  </svg>
+)
+
 // The asset canister answers every path it does not know with this page. Under
 // /docs that is an old GitBook link (docs.gold-dao.org forwards here and keeps
 // the path) or a typo, and the visitor belongs on the docs, not on the home
@@ -118,6 +155,54 @@ export default function Page () {
               </li>
             ))}
           </ol>
+        </section>
+
+        <section
+          id='community'
+          aria-labelledby='community-title'
+          className={`${container} pb-20 md:pb-28`}
+        >
+          <h2
+            id='community-title'
+            className='text-3xl font-semibold md:text-4xl'
+          >
+            Run by the community
+          </h2>
+          <div className='mt-10 grid gap-8 border-t border-content pt-6 md:mt-14 md:grid-cols-2 md:gap-12'>
+            <p className='leading-relaxed text-content/70 md:text-lg md:leading-relaxed'>
+              Gold DAO is a community-managed project. GOLDAO stakers decide
+              through proposals what the DAO does, and this website is a
+              community contribution.
+            </p>
+            <ul className='grid max-w-md gap-4 md:max-w-none'>
+              <li>
+                <a href={links.app} {...newTab} className='badge'>
+                  <span className='badge-icon'>
+                    <Logo id='badge-app-mark' className='h-6 w-6' />
+                  </span>
+                  <span>
+                    <span className='badge-label'>Reward management</span>
+                    <span className='badge-name'>app.gold-dao.org</span>
+                  </span>
+                  <ExternalArrow />
+                </a>
+              </li>
+              <li>
+                <a href={links.goldaoApp} {...newTab} className='badge'>
+                  <span className='badge-icon'>
+                    <InsightsIcon />
+                  </span>
+                  <span>
+                    <span className='badge-label'>
+                      Insights and further features
+                    </span>
+                    <span className='badge-name'>goldao.app</span>
+                  </span>
+                  <ExternalArrow />
+                </a>
+              </li>
+            </ul>
+          </div>
         </section>
       </main>
 

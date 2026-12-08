@@ -31,6 +31,26 @@
     @apply underline decoration-1 underline-offset-4 hover:decoration-2;
   }
 
+  /* App badges of the community section on the home page, in the manner of
+     app store badges: a short label over the app's address */
+  .badge {
+    @apply flex items-center gap-4 rounded-xl bg-black p-3 pr-4 text-white outline-content transition-colors duration-150 hover:bg-black/80;
+  }
+
+  /* The same square for every icon, so the text of all badges starts at the
+     same place */
+  .badge-icon {
+    @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/10;
+  }
+
+  .badge-label {
+    @apply block text-sm leading-tight text-white/65;
+  }
+
+  .badge-name {
+    @apply block text-lg font-medium leading-tight;
+  }
+
   /* Sidebar of the docs (src/components/docs/DocsPage.tsx) */
   .docs-nav-link {
     @apply -ml-px block border-l-2 border-transparent py-1.5 pl-4 text-content/70 hover:text-content;
