@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
+### [2.1.3] - 2026-12-08
+
+### Added
+
+- A "Run by the community" section on the home page: Gold DAO is a community-managed project and the website a community contribution. Two badges open app.gold-dao.org for reward management and goldao.app for insights and further features, each in a new tab.
+
 ### [2.1.2] - 2026-11-19
 
 ### Changed
