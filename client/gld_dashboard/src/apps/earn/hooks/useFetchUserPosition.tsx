@@ -5,7 +5,6 @@ import {
 } from "@tanstack/react-query";
 import { Actor, Agent, HttpAgent } from "@dfinity/agent";
 import {
-  ICPSWAP_CANISTER_ID,
   GLDT_LEDGER_CANISTER_ID,
   MAX_DISSOLVE_EVENTS,
   INSTANT_DISSOLVE_FEE_PERCENTAGE,
@@ -13,7 +12,6 @@ import {
 import { TOKEN_GLDT, TOKEN_GOLDAO_IC } from "@shared/utils/tokens";
 import { idlFactory as idlFactoryStake } from "@services/stake/idlFactory";
 import { idlFactory as idlFactoryLedger } from "@services/ledger/idlFactory";
-import { idlFactory as idlFactoryIcpswap } from "@services/icpswap/idls/swap_pool";
 import get_position from "@services/stake/get_position";
 import icrc1_fee from "@services/ledger/icrc1_fee";
 import icrc1_decimals from "@services/ledger/icrc1_decimals";
@@ -46,10 +44,6 @@ const useFetchUserPosition = (
         const actorStake = Actor.createActor(idlFactoryStake, {
           agent: agent,
           canisterId: canister_id,
-        });
-        const actorIcpswap = Actor.createActor(idlFactoryIcpswap, {
-          agent: agent,
-          canisterId: ICPSWAP_CANISTER_ID,
         });
         const actorLedgerGLDT = Actor.createActor(idlFactoryLedger, {
           agent: agent,
@@ -84,9 +78,9 @@ const useFetchUserPosition = (
         const result = result_arr[0];
 
         const decimalsGLDT = await icrc1_decimals(actorLedgerGLDT);
-        const priceGLDT = await get_token_price_usd(
-          actorIcpswap, TOKEN_GLDT.canister_id, TOKEN_GLDT.name, { agent }
-        );
+        const priceGLDT = await get_token_price_usd(TOKEN_GLDT.canister_id, {
+          agent,
+        });
 
         const claimable_rewards = result.claimable_rewards.map(
           ([tokenSymbol, amount]) => {
@@ -129,9 +123,9 @@ const useFetchUserPosition = (
             const is_amount_below_fee =
               token_reward.amount <= fee && token_reward.amount > 0n;
 
-            const price_usd = await get_token_price_usd(
-              actorIcpswap, token.canister_id, token.name, { agent }
-            );
+            const price_usd = await get_token_price_usd(token.canister_id, {
+              agent,
+            });
             const amount = Number(token_reward.amount) / 10 ** decimals;
 
             return {
