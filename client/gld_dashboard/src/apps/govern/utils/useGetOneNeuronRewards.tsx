@@ -4,9 +4,8 @@ import {
   UseQueryOptions,
 } from "@tanstack/react-query";
 import { Actor, Agent, HttpAgent } from "@dfinity/agent";
-import { SNS_REWARDS_CANISTER_ID, ICPSWAP_CANISTER_ID } from "@constants";
+import { SNS_REWARDS_CANISTER_ID } from "@constants";
 import { idlFactory as idlFactoryLedger } from "@services/ledger/idlFactory";
-import { idlFactory as idlFactoryIcpswap } from "@services/icpswap/idls/swap_pool";
 import { icrc1_balance_of } from "@services/ledger/icrc1_balance_of";
 import icrc1_decimals from "@services/ledger/icrc1_decimals";
 import get_token_price_usd from "@services/icpswap/get_token_price_usd";
@@ -43,11 +42,6 @@ const useGetOneNeuronRewards = (
     queryKey: ["USER_NEURON_REWARDS", owner, neuronId],
     queryFn: async (): Promise<TokensRewards[]> => {
       try {
-        const actorIcpswap = Actor.createActor(idlFactoryIcpswap, {
-          agent,
-          canisterId: ICPSWAP_CANISTER_ID,
-        });
-
         const data = await Promise.all(
           TOKENS.filter((token) =>
             ["GLDT", "OGY", "ICP", "GOLDAO", "WTN"].includes(token.name)
@@ -64,9 +58,9 @@ const useGetOneNeuronRewards = (
               subaccount: neuronId,
             });
 
-            const price_usd = await get_token_price_usd(
-              actorIcpswap, token.canister_id, token.name, { agent }
-            );
+            const price_usd = await get_token_price_usd(token.canister_id, {
+              agent,
+            });
             return {
               id: token.id,
               amount: reward,

@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
+### [2.6.2] - 2026-12-10
+
+#### Fix
+
+- Prices load again while ICPSwap has its pools in withdraw-only mode. Every price used to come from an ICPSwap quote, with ICPSwap's token list canister as the fallback, which has been stopped since November. Without a price the wallet balances, the Govern rewards and the Earn positions never finished loading.
+- When ICPSwap cannot quote a token, the price now comes from `api.gold-dao.org`: GLDT at the live value of its gold (100 GLDT per gram), ICP, GOLDAO, OGY and WTN at the latest daily price. GOLDAO and WTN only trade on ICPSwap, so they keep the price of their last trading day (3 December 2026) until swaps resume.
+- A price is fetched once per token every 30 seconds instead of once per transaction row.
+- A built-in token for which no source has a price shows "No price" instead of keeping its balance from loading.
+
 ### [2.6.1] - 2026-11-19
 
 #### Changed

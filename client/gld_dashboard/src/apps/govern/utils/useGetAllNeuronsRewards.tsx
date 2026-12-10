@@ -7,11 +7,9 @@ import { Actor, Agent, HttpAgent } from "@dfinity/agent";
 import {
   SNS_REWARDS_CANISTER_ID,
   SNS_GOVERNANCE_CANISTER_ID,
-  ICPSWAP_CANISTER_ID,
 } from "@constants";
 import { idlFactory as idlFactoryLedger } from "@services/ledger/idlFactory";
 import { idlFactory as idlFactoryGovernance } from "@services/sns_governance/idlFactory";
-import { idlFactory as idlFactoryIcpswap } from "@services/icpswap/idls/swap_pool";
 import { icrc1_balance_of } from "@services/ledger/icrc1_balance_of";
 import list_neurons from "@services/sns_governance/list_neurons";
 import icrc1_decimals from "@services/ledger/icrc1_decimals";
@@ -52,11 +50,6 @@ const useGetAllNeuronsRewards = (
           canisterId: SNS_GOVERNANCE_CANISTER_ID,
         });
 
-        const actorIcpswap = Actor.createActor(idlFactoryIcpswap, {
-          agent,
-          canisterId: ICPSWAP_CANISTER_ID,
-        });
-
         const neurons = await list_neurons(actor, {
           limit: 100,
           start_page_at: null,
@@ -72,9 +65,9 @@ const useGetAllNeuronsRewards = (
               canisterId: token.canister_id,
             });
             const decimals = await icrc1_decimals(actorLedger);
-            const price_usd = await get_token_price_usd(
-              actorIcpswap, token.canister_id, token.name, { agent }
-            );
+            const price_usd = await get_token_price_usd(token.canister_id, {
+              agent,
+            });
             const neuronData = await Promise.all(
               neurons.map(async (neuron) => {
                 const reward = await icrc1_balance_of({

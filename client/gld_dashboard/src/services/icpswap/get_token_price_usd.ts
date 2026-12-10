@@ -1,4 +1,4 @@
-import { Actor, ActorSubclass, Agent, HttpAgent } from "@dfinity/agent";
+import { Actor, Agent, HttpAgent } from "@dfinity/agent";
 import {
   CKUSDT_LEDGER_CANISTER_ID,
   CKUSDT_LEDGER_CANISTER_ID_IC,
@@ -16,27 +16,15 @@ import {
 } from "@constants";
 import { idlFactory as idlFactoryLedger } from "@services/ledger/idlFactory";
 import icrc1_decimals from "@services/ledger/icrc1_decimals";
-import { isBuiltinLedger } from "@shared/utils/tokens";
+import {
+  fetch_gldt_gold_value_usd,
+  fetch_latest_price_usd,
+} from "@services/gldt_api";
+import { TOKENS, TokenID } from "@shared/utils/tokens";
 import get_icp_pool_price from "./get_icp_pool_price";
 
 import { idlFactory as idlFactorySwapFactory } from "./idls/swap_factory";
 import { Result } from "./interfaces/swap_factory";
-
-export interface PublicTokenOverview {
-  id: bigint;
-  volumeUSD1d: number;
-  volumeUSD7d: number;
-  totalVolumeUSD: number;
-  name: string;
-  volumeUSD: number;
-  feesUSD: number;
-  priceUSDChange: number;
-  address: string;
-  txCount: bigint;
-  priceUSD: number;
-  standard: string;
-  symbol: string;
-}
 
 interface PoolLeg {
   poolCanisterId: string;
@@ -85,26 +73,17 @@ const PRICE_ROUTES: Record<string, PriceRoute> = {
   },
 };
 
-export const fetch_all_tokens = async (
-  actor: ActorSubclass
-): Promise<PublicTokenOverview[]> => {
-  return (await actor.getAllTokens()) as PublicTokenOverview[];
-};
-
-export const find_token_price_usd = (
-  tokens: PublicTokenOverview[],
-  tokenCanisterId: string,
-  tokenSymbol?: string
-): number => {
-  const token =
-    tokens.find((t) => t.address === tokenCanisterId) ??
-    (tokenSymbol ? tokens.find((t) => t.symbol === tokenSymbol) : undefined);
-  if (!token) {
-    throw new Error(
-      `Token ${tokenSymbol ?? tokenCanisterId} not found on ICPSwap`
-    );
-  }
-  return token.priceUSD;
+// Price of a built-in token from the Gold DAO API, for when ICPSwap cannot
+// quote it (ICPSwap halted all swaps in December 2026). Chosen by token id, so
+// the staging ledgers get the price of the mainnet token. GLDT is valued at its
+// gold backing.
+const API_PRICES: Partial<Record<TokenID, () => Promise<number>>> = {
+  gldt: fetch_gldt_gold_value_usd,
+  goldao: () => fetch_latest_price_usd("GOLDAO"),
+  icp: () => fetch_latest_price_usd("ICP"),
+  ogy: () => fetch_latest_price_usd("OGY"),
+  wtn: () => fetch_latest_price_usd("WTN"),
+  ckusdt: async () => 1,
 };
 
 const quote_swap_pool = async (
@@ -234,15 +213,49 @@ const get_custom_token_price_usd = async (
   }
 };
 
-// Like get_token_price_usd, but null when there is no price. That only happens
-// for a ledger the app does not ship with (a token the user added).
-export const get_token_price_usd_or_null = async (
-  actor: ActorSubclass,
+// USD price of a token the app ships with: an ICPSwap quote, else the Gold DAO
+// API. null when neither answers.
+const get_builtin_token_price_usd = (
+  agent: Agent | HttpAgent | undefined,
   tokenCanisterId: string,
-  tokenSymbol?: string,
+  tokenId: TokenID | "custom"
+): Promise<number | null> =>
+  cachedPrice(`builtin:${tokenCanisterId}`, async () => {
+    if (agent) {
+      try {
+        const livePrice = await get_live_quote_price_usd(
+          agent,
+          tokenCanisterId
+        );
+        if (typeof livePrice === "number") return livePrice;
+      } catch (error) {
+        console.warn(error);
+      }
+    }
+
+    const fetchApiPrice =
+      tokenId === "custom" ? undefined : API_PRICES[tokenId];
+    if (!fetchApiPrice) return null;
+    try {
+      return await fetchApiPrice();
+    } catch (error) {
+      console.warn(error);
+      return null;
+    }
+  });
+
+// Like get_token_price_usd, but null when there is no price: for a token the
+// user added that has no ICPSwap pool, or when no price source answers.
+export const get_token_price_usd_or_null = async (
+  tokenCanisterId: string,
   options: { agent?: Agent | HttpAgent } = {}
 ): Promise<number | null> => {
   const { agent } = options;
+
+  const builtin = TOKENS.find((token) => token.canister_id === tokenCanisterId);
+  if (builtin) {
+    return get_builtin_token_price_usd(agent, tokenCanisterId, builtin.id);
+  }
 
   if (agent) {
     try {
@@ -255,30 +268,16 @@ export const get_token_price_usd_or_null = async (
     }
   }
 
-  if (!isBuiltinLedger(tokenCanisterId)) {
-    return agent ? get_custom_token_price_usd(agent, tokenCanisterId) : null;
-  }
-
-  const tokens = await fetch_all_tokens(actor);
-  return find_token_price_usd(tokens, tokenCanisterId, tokenSymbol);
+  return agent ? get_custom_token_price_usd(agent, tokenCanisterId) : null;
 };
 
 const get_token_price_usd = async (
-  actor: ActorSubclass,
   tokenCanisterId: string,
-  tokenSymbol?: string,
   options: { agent?: Agent | HttpAgent } = {}
 ): Promise<number> => {
-  const price = await get_token_price_usd_or_null(
-    actor,
-    tokenCanisterId,
-    tokenSymbol,
-    options
-  );
+  const price = await get_token_price_usd_or_null(tokenCanisterId, options);
   if (price === null) {
-    throw new Error(
-      `No price found for token ${tokenSymbol ?? tokenCanisterId}`
-    );
+    throw new Error(`No price found for token ${tokenCanisterId}`);
   }
   return price;
 };

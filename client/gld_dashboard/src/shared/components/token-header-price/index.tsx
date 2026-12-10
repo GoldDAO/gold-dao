@@ -1,4 +1,3 @@
-import { ICPSWAP_CANISTER_ID } from "@constants";
 import { useAuth } from "@auth/index";
 import TokenLogo from "@shared/components/token-logo";
 import NumberToLocaleString from "@shared/components/numbers/NumberToLocaleString";
@@ -7,8 +6,6 @@ import {
   useQuery,
   keepPreviousData,
 } from "@tanstack/react-query";
-import { Actor } from "@dfinity/agent";
-import { idlFactory as idlFactoryIcpswap } from "@services/icpswap/idls/swap_pool";
 import { get_token_price_usd_or_null } from "@services/icpswap/get_token_price_usd";
 
 const TokenHeaderPrice = ({
@@ -23,17 +20,10 @@ const TokenHeaderPrice = ({
   const price = useQuery({
     queryKey: [`FETCH_TOKEN_HEADER_PRICE`, token.canister_id],
     queryFn: async () => {
-      const actor = Actor.createActor(idlFactoryIcpswap, {
+      // null: no price for this token
+      return get_token_price_usd_or_null(token.canister_id, {
         agent: unauthenticatedAgent,
-        canisterId: ICPSWAP_CANISTER_ID,
       });
-      // null: a token the user added that has no price
-      return get_token_price_usd_or_null(
-        actor,
-        token.canister_id,
-        token.name,
-        { agent: unauthenticatedAgent }
-      );
     },
     placeholderData: keepPreviousData,
     enabled: !!unauthenticatedAgent,
