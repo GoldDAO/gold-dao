@@ -4,10 +4,9 @@ import {
   UseQueryOptions,
 } from "@tanstack/react-query";
 import { Actor, Agent, HttpAgent } from "@dfinity/agent";
-import { ICPSWAP_CANISTER_ID, GLDT_LEDGER_CANISTER_ID } from "@constants";
+import { GLDT_LEDGER_CANISTER_ID } from "@constants";
 import { idlFactory as idlFactoryStake } from "@services/stake/idlFactory";
 import { idlFactory as idlFactoryLedger } from "@services/ledger/idlFactory";
-import { idlFactory as idlFactoryIcpswap } from "@services/icpswap/idls/swap_pool";
 import get_total_staked from "@services/stake/get_total_staked";
 import icrc1_decimals from "@services/ledger/icrc1_decimals";
 import get_token_price_usd from "@services/icpswap/get_token_price_usd";
@@ -41,11 +40,6 @@ const useGetTotalStakedAmount = (
           canisterId: canister_id,
         });
 
-        const actorIcpswap = Actor.createActor(idlFactoryIcpswap, {
-          agent,
-          canisterId: ICPSWAP_CANISTER_ID,
-        });
-
         const actorLedgerGLDT = Actor.createActor(idlFactoryLedger, {
           agent,
           canisterId: GLDT_LEDGER_CANISTER_ID,
@@ -53,12 +47,9 @@ const useGetTotalStakedAmount = (
 
         const total_amount_staked = await get_total_staked(actor);
         const decimals = await icrc1_decimals(actorLedgerGLDT);
-        const price_usd = await get_token_price_usd(
-          actorIcpswap,
-          TOKEN_GLDT.canister_id,
-          TOKEN_GLDT.name,
-          { agent }
-        );
+        const price_usd = await get_token_price_usd(TOKEN_GLDT.canister_id, {
+          agent,
+        });
 
         const amount = Number(total_amount_staked) / 10 ** decimals;
 
