@@ -1,0 +1,305 @@
+/*!
+# Confirmation of participation (SNS proposal 428)
+
+A neuron earns rewards only while it is confirmed. A confirmation covers calendar
+quarters (UTC):
+
+- A confirmation is valid until the end of the quarter in which it is made.
+- A confirmation made in the last 14 days of a quarter also covers the next quarter.
+- Launch rule: a confirmation made before the end of the quarter in which enforcement
+  starts covers the quarter after it as well, so nobody has to confirm twice at launch.
+
+When a confirmation expires, the share of a neuron's maturity gain that counts towards
+rewards falls linearly from 100% to 0% over 28 days. A neuron that never confirmed
+expires at the enforcement start.
+*/
+
+use candid::Principal;
+use serde::{Deserialize, Serialize};
+use sns_governance_canister::types::NeuronId;
+use std::collections::BTreeMap;
+use time::{Date, Month, OffsetDateTime};
+use types::TimestampMillis;
+
+pub const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+/// Confirmations made this close to the end of a quarter also cover the next quarter.
+pub const CONFIRMATION_WINDOW_MS: u64 = 14 * DAY_MS;
+/// Time over which the counted share of the maturity gain falls from 100% to 0%.
+pub const DECAY_PERIOD_MS: u64 = 28 * DAY_MS;
+
+#[derive(Serialize, Deserialize, Default)]
+pub struct Participation {
+    /// When unconfirmed neurons start to lose rewards. While `None`, every neuron
+    /// earns as if it were confirmed.
+    pub enforcement_start: Option<TimestampMillis>,
+    pub confirmations: BTreeMap<NeuronId, Confirmation>,
+    /// Maturity gain that did not count towards rewards because its neuron was not
+    /// confirmed. Its share of the rewards went to the confirmed neurons.
+    pub forfeited_maturity: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Confirmation {
+    pub confirmed_until: TimestampMillis,
+    pub confirmed_at: TimestampMillis,
+    pub confirmed_by: Principal,
+}
+
+impl Participation {
+    /// Returns the part of a neuron's maturity gain, recorded at `now`, that counts
+    /// towards rewards, and adds the rest to `forfeited_maturity`.
+    pub fn credit_maturity_gain(
+        &mut self,
+        neuron_id: &NeuronId,
+        gain: u64,
+        now: TimestampMillis,
+    ) -> u64 {
+        let Some(enforcement_start) = self.enforcement_start else {
+            return gain;
+        };
+        let confirmed_until = self
+            .confirmations
+            .get(neuron_id)
+            .map(|confirmation| confirmation.confirmed_until);
+        let credited = credited_maturity(
+            gain,
+            now,
+            participation_expiry(confirmed_until, enforcement_start),
+        );
+        self.forfeited_maturity = self.forfeited_maturity.saturating_add(gain - credited);
+        credited
+    }
+}
+
+/// Returns the end of the calendar quarter that contains `ts`, which is the first
+/// millisecond of the next quarter (UTC).
+///
+/// Returns `TimestampMillis::MAX` for timestamps the calendar can't represent
+/// (past the year 9999), so the result is never earlier than `ts`.
+pub fn quarter_end(ts: TimestampMillis) -> TimestampMillis {
+    let Ok(secs) = i64::try_from(ts / 1000) else {
+        return TimestampMillis::MAX;
+    };
+    let Ok(datetime) = OffsetDateTime::from_unix_timestamp(secs) else {
+        return TimestampMillis::MAX;
+    };
+
+    let quarter = (u8::from(datetime.month()) - 1) / 3; // 0..=3
+    let (year, month) = if quarter == 3 {
+        (datetime.year() + 1, Month::January)
+    } else {
+        // first month of the next quarter: April, July or October
+        let Ok(month) = Month::try_from(quarter * 3 + 4) else {
+            return TimestampMillis::MAX;
+        };
+        (datetime.year(), month)
+    };
+
+    Date::from_calendar_date(year, month, 1)
+        .ok()
+        .and_then(|date| u64::try_from(date.midnight().assume_utc().unix_timestamp()).ok())
+        .and_then(|secs| secs.checked_mul(1000))
+        .unwrap_or(TimestampMillis::MAX)
+}
+
+/// Returns how long a confirmation made at `now` stays valid.
+pub fn confirmation_valid_until(
+    now: TimestampMillis,
+    enforcement_start: TimestampMillis,
+) -> TimestampMillis {
+    let enforcement_quarter_end = quarter_end(enforcement_start);
+    if now < enforcement_quarter_end {
+        return quarter_end(enforcement_quarter_end);
+    }
+
+    let current_quarter_end = quarter_end(now);
+    if current_quarter_end.saturating_sub(now) <= CONFIRMATION_WINDOW_MS {
+        quarter_end(current_quarter_end)
+    } else {
+        current_quarter_end
+    }
+}
+
+/// Returns the moment from which a neuron's rewards start to decay.
+pub fn participation_expiry(
+    confirmed_until: Option<TimestampMillis>,
+    enforcement_start: TimestampMillis,
+) -> TimestampMillis {
+    confirmed_until.unwrap_or(0).max(enforcement_start)
+}
+
+/// Returns the part of a maturity gain, recorded at `now`, that counts towards rewards.
+pub fn credited_maturity(gain: u64, now: TimestampMillis, expiry: TimestampMillis) -> u64 {
+    let late = now.saturating_sub(expiry);
+    if late == 0 {
+        return gain;
+    }
+    if late >= DECAY_PERIOD_MS {
+        return 0;
+    }
+    let remaining = DECAY_PERIOD_MS - late;
+    // gain * remaining / DECAY_PERIOD_MS <= gain, so it fits in u64
+    ((gain as u128 * remaining as u128) / DECAY_PERIOD_MS as u128) as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::datetime;
+    use time::PrimitiveDateTime;
+
+    fn ms(datetime: PrimitiveDateTime) -> TimestampMillis {
+        (datetime.assume_utc().unix_timestamp() as u64) * 1000
+    }
+
+    #[test]
+    fn quarter_end_for_each_quarter() {
+        assert_eq!(
+            quarter_end(ms(datetime!(2027-01-01 00:00))),
+            ms(datetime!(2027-04-01 00:00))
+        );
+        assert_eq!(
+            quarter_end(ms(datetime!(2027-03-31 23:59:59)) + 999),
+            ms(datetime!(2027-04-01 00:00))
+        );
+        assert_eq!(
+            quarter_end(ms(datetime!(2027-04-01 00:00))),
+            ms(datetime!(2027-07-01 00:00))
+        );
+        assert_eq!(
+            quarter_end(ms(datetime!(2027-08-15 12:00))),
+            ms(datetime!(2027-10-01 00:00))
+        );
+        assert_eq!(
+            quarter_end(ms(datetime!(2027-12-31 23:59))),
+            ms(datetime!(2028-01-01 00:00))
+        );
+    }
+
+    #[test]
+    fn quarter_end_in_a_leap_year() {
+        assert_eq!(
+            quarter_end(ms(datetime!(2028-02-29 10:00))),
+            ms(datetime!(2028-04-01 00:00))
+        );
+    }
+
+    #[test]
+    fn quarter_end_beyond_the_calendar_saturates() {
+        assert_eq!(quarter_end(TimestampMillis::MAX), TimestampMillis::MAX);
+        assert_eq!(
+            quarter_end(ms(datetime!(9999-12-31 00:00))),
+            TimestampMillis::MAX
+        );
+    }
+
+    const ENFORCEMENT_START: PrimitiveDateTime = datetime!(2027-03-01 00:00);
+
+    #[test]
+    fn confirmation_outside_the_window_covers_the_current_quarter() {
+        assert_eq!(
+            confirmation_valid_until(ms(datetime!(2027-05-10 08:00)), ms(ENFORCEMENT_START)),
+            ms(datetime!(2027-07-01 00:00))
+        );
+    }
+
+    #[test]
+    fn window_opens_14_days_before_the_quarter_ends() {
+        let window_start = ms(datetime!(2027-06-17 00:00));
+        assert_eq!(
+            confirmation_valid_until(window_start - 1, ms(ENFORCEMENT_START)),
+            ms(datetime!(2027-07-01 00:00))
+        );
+        assert_eq!(
+            confirmation_valid_until(window_start, ms(ENFORCEMENT_START)),
+            ms(datetime!(2027-10-01 00:00))
+        );
+        assert_eq!(
+            confirmation_valid_until(ms(datetime!(2027-07-01 00:00)) - 1, ms(ENFORCEMENT_START)),
+            ms(datetime!(2027-10-01 00:00))
+        );
+    }
+
+    #[test]
+    fn window_at_the_end_of_the_year() {
+        assert_eq!(
+            confirmation_valid_until(ms(datetime!(2027-12-18 00:00)), ms(ENFORCEMENT_START)),
+            ms(datetime!(2028-04-01 00:00))
+        );
+        assert_eq!(
+            confirmation_valid_until(ms(datetime!(2027-12-17 23:59)), ms(ENFORCEMENT_START)),
+            ms(datetime!(2028-01-01 00:00))
+        );
+    }
+
+    #[test]
+    fn launch_confirmations_cover_the_quarter_after_enforcement() {
+        let end_of_q2 = ms(datetime!(2027-07-01 00:00));
+        // before the enforcement quarter, before enforcement, after enforcement
+        for confirmed_at in [
+            datetime!(2026-12-20 10:00),
+            datetime!(2027-01-25 10:00),
+            datetime!(2027-03-10 10:00),
+        ] {
+            assert_eq!(
+                confirmation_valid_until(ms(confirmed_at), ms(ENFORCEMENT_START)),
+                end_of_q2,
+                "confirmed at {confirmed_at}"
+            );
+        }
+        assert_eq!(
+            confirmation_valid_until(ms(datetime!(2027-04-01 00:00)) - 1, ms(ENFORCEMENT_START)),
+            end_of_q2
+        );
+        // the first moment of Q2 follows the normal rule again
+        assert_eq!(
+            confirmation_valid_until(ms(datetime!(2027-04-01 00:00)), ms(ENFORCEMENT_START)),
+            end_of_q2
+        );
+        assert_eq!(
+            confirmation_valid_until(ms(datetime!(2027-06-20 00:00)), ms(ENFORCEMENT_START)),
+            ms(datetime!(2027-10-01 00:00))
+        );
+    }
+
+    #[test]
+    fn expiry_is_never_before_enforcement_start() {
+        let start = ms(ENFORCEMENT_START);
+        assert_eq!(participation_expiry(None, start), start);
+        assert_eq!(participation_expiry(Some(start - DAY_MS), start), start);
+        assert_eq!(
+            participation_expiry(Some(start + 90 * DAY_MS), start),
+            start + 90 * DAY_MS
+        );
+    }
+
+    #[test]
+    fn full_credit_until_expiry() {
+        let expiry = ms(datetime!(2027-07-01 00:00));
+        assert_eq!(credited_maturity(1_000, expiry - DAY_MS, expiry), 1_000);
+        assert_eq!(credited_maturity(1_000, expiry, expiry), 1_000);
+    }
+
+    #[test]
+    fn credit_falls_linearly_over_28_days() {
+        let expiry = ms(datetime!(2027-07-01 00:00));
+        assert_eq!(credited_maturity(1_000, expiry + 7 * DAY_MS, expiry), 750);
+        assert_eq!(credited_maturity(1_000, expiry + 14 * DAY_MS, expiry), 500);
+        assert_eq!(credited_maturity(1_000, expiry + 21 * DAY_MS, expiry), 250);
+        assert_eq!(
+            credited_maturity(1_000, expiry + 28 * DAY_MS - 1, expiry),
+            0
+        );
+        assert_eq!(credited_maturity(1_000, expiry + 28 * DAY_MS, expiry), 0);
+        assert_eq!(credited_maturity(1_000, expiry + 400 * DAY_MS, expiry), 0);
+    }
+
+    #[test]
+    fn credit_does_not_overflow() {
+        let expiry = ms(datetime!(2027-07-01 00:00));
+        assert_eq!(
+            credited_maturity(u64::MAX, expiry + 14 * DAY_MS, expiry),
+            u64::MAX / 2
+        );
+    }
+}

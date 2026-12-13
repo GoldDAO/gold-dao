@@ -1,4 +1,5 @@
 use crate::model::neuron_system::NeuronSystem;
+use crate::model::participation::Participation;
 use crate::{model::payment_processor::PaymentProcessor, utils::TimeInterval};
 use bity_ic_canister_state_macros::canister_state;
 use bity_ic_types::BuildVersion;
@@ -122,6 +123,10 @@ pub struct Data {
     pub gldt_distribution_in_progress: Option<bool>,
     /// The daily interval for which a neuron sync occurs
     pub neuron_sync_interval: Option<TimeInterval>,
+    /// Confirmations of participation (SNS proposal 428). Missing in the state of
+    /// versions up to 1.1.5, hence the default.
+    #[serde(default)]
+    pub participation: Participation,
 }
 
 impl Default for Data {
@@ -141,6 +146,7 @@ impl Default for Data {
                 start_hour: 9,
                 end_hour: 11,
             }),
+            participation: Participation::default(),
         }
     }
 }
