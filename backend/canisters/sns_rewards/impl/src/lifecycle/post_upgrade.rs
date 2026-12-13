@@ -4,6 +4,7 @@ use bity_ic_stable_memory::get_reader;
 use ic_cdk_macros::post_upgrade;
 use sns_rewards_api_canister::Args;
 use tracing::info;
+use utils::env::Environment;
 
 use crate::{
     memory::get_upgrades_memory, migrations::types::state::RuntimeStateV0, state::RuntimeState,
@@ -40,6 +41,15 @@ fn post_upgrade(args: Args) {
 
             state.env.set_version(upgrade_args.version);
             state.env.set_commit_hash(upgrade_args.commit_hash);
+
+            if let Some(start) = upgrade_args.participation_enforcement_start {
+                let now = state.env.now();
+                // a trap here fails the upgrade and keeps the previous version and state
+                if let Err(error) = state.data.participation.set_enforcement_start(start, now) {
+                    panic!("{error}");
+                }
+                info!(start, "Participation enforcement start set");
+            }
 
             // End migrations
             bity_ic_canister_logger::init_with_logs(state.env.is_test_mode(), logs, traces);

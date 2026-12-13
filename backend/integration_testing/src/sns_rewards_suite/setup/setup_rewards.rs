@@ -69,6 +69,7 @@ pub fn upgrade_rewards_canister(
     let upgrade_args = Args::Upgrade(UpgradeArgs {
         version: BuildVersion::min(),
         commit_hash: "Test".to_string(),
+        participation_enforcement_start: None,
     });
 
     let encoded_args = encode_one(upgrade_args).expect("Failed to encode upgrade args");

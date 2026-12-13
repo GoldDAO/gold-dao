@@ -44,6 +44,7 @@ impl RuntimeState {
             authorized_principals: self.data.authorized_principals.clone(),
             reward_distribution_interval: self.data.reward_distribution_interval.clone(),
             neuron_sync_interval: self.data.neuron_sync_interval.clone(),
+            participation: self.participation_metrics(),
             registered_tokens: self
                 .data
                 .tokens
@@ -55,6 +56,26 @@ impl RuntimeState {
                     )
                 })
                 .collect(),
+        }
+    }
+
+    fn participation_metrics(&self) -> ParticipationMetrics {
+        let now = self.env.now();
+        let participation = &self.data.participation;
+        let tracked_neurons = &self.data.neuron_system.neuron_maturity;
+        ParticipationMetrics {
+            enforcement_start: participation.enforcement_start,
+            confirmed_neurons: tracked_neurons
+                .keys()
+                .filter(|neuron_id| {
+                    participation
+                        .confirmations
+                        .get(neuron_id)
+                        .is_some_and(|confirmation| confirmation.confirmed_until > now)
+                })
+                .count(),
+            tracked_neurons: tracked_neurons.len(),
+            forfeited_maturity: participation.forfeited_maturity,
         }
     }
 
@@ -82,6 +103,18 @@ pub struct Metrics {
     pub reward_distribution_interval: Option<TimeInterval>,
     pub neuron_sync_interval: Option<TimeInterval>,
     pub registered_tokens: Vec<String>,
+    pub participation: ParticipationMetrics,
+}
+
+#[derive(CandidType, Serialize)]
+pub struct ParticipationMetrics {
+    pub enforcement_start: Option<TimestampMillis>,
+    /// Reward eligible neurons with a confirmation that is valid now.
+    pub confirmed_neurons: usize,
+    /// All reward eligible neurons.
+    pub tracked_neurons: usize,
+    /// Maturity gain that did not count towards rewards since enforcement started.
+    pub forfeited_maturity: u64,
 }
 
 #[derive(CandidType, Deserialize, Serialize)]

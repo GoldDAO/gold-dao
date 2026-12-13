@@ -45,7 +45,83 @@ pub struct Confirmation {
     pub confirmed_by: Principal,
 }
 
+/// 100% in basis points.
+pub const FULL_SHARE_BPS: u16 = 10_000;
+
 impl Participation {
+    /// Sets when unconfirmed neurons start to lose rewards. A new start in the past is
+    /// refused: it would cut the rewards of every unconfirmed neuron at once, so it is
+    /// most likely a wrong value, such as seconds instead of milliseconds. Passing the
+    /// current value again is always accepted.
+    pub fn set_enforcement_start(
+        &mut self,
+        start: TimestampMillis,
+        now: TimestampMillis,
+    ) -> Result<(), String> {
+        if self.enforcement_start == Some(start) {
+            return Ok(());
+        }
+        if start < now {
+            return Err(format!(
+                "participation_enforcement_start {start} is in the past (now is {now}). \
+                 It is in milliseconds since the Unix epoch."
+            ));
+        }
+        self.enforcement_start = Some(start);
+        Ok(())
+    }
+
+    /// Records that `caller` confirmed participation for `neuron_ids` at `now` and
+    /// returns until when the confirmation is valid. A neuron that is already
+    /// confirmed for longer keeps its date. Returns `None`, and records nothing,
+    /// while no enforcement start is set.
+    pub fn confirm(
+        &mut self,
+        neuron_ids: &[NeuronId],
+        caller: Principal,
+        now: TimestampMillis,
+    ) -> Option<TimestampMillis> {
+        let enforcement_start = self.enforcement_start?;
+        let valid_until = confirmation_valid_until(now, enforcement_start);
+        for neuron_id in neuron_ids {
+            let confirmed_until = self
+                .confirmations
+                .get(neuron_id)
+                .map_or(valid_until, |previous| {
+                    previous.confirmed_until.max(valid_until)
+                });
+            self.confirmations.insert(
+                neuron_id.clone(),
+                Confirmation {
+                    confirmed_until,
+                    confirmed_at: now,
+                    confirmed_by: caller,
+                },
+            );
+        }
+        Some(valid_until)
+    }
+
+    /// Returns when the neuron's rewards start to decay, or `None` while no
+    /// enforcement start is set.
+    pub fn expiry(&self, neuron_id: &NeuronId) -> Option<TimestampMillis> {
+        let enforcement_start = self.enforcement_start?;
+        let confirmed_until = self
+            .confirmations
+            .get(neuron_id)
+            .map(|confirmation| confirmation.confirmed_until);
+        Some(participation_expiry(confirmed_until, enforcement_start))
+    }
+
+    /// Returns the share of a maturity gain recorded at `now` that counts towards
+    /// the neuron's rewards, in basis points.
+    pub fn reward_share_bps(&self, neuron_id: &NeuronId, now: TimestampMillis) -> u16 {
+        self.expiry(neuron_id).map_or(FULL_SHARE_BPS, |expiry| {
+            // at most FULL_SHARE_BPS, so it fits in u16
+            credited_maturity(FULL_SHARE_BPS as u64, now, expiry) as u16
+        })
+    }
+
     /// Returns the part of a neuron's maturity gain, recorded at `now`, that counts
     /// towards rewards, and adds the rest to `forfeited_maturity`.
     pub fn credit_maturity_gain(
@@ -54,18 +130,10 @@ impl Participation {
         gain: u64,
         now: TimestampMillis,
     ) -> u64 {
-        let Some(enforcement_start) = self.enforcement_start else {
+        let Some(expiry) = self.expiry(neuron_id) else {
             return gain;
         };
-        let confirmed_until = self
-            .confirmations
-            .get(neuron_id)
-            .map(|confirmation| confirmation.confirmed_until);
-        let credited = credited_maturity(
-            gain,
-            now,
-            participation_expiry(confirmed_until, enforcement_start),
-        );
+        let credited = credited_maturity(gain, now, expiry);
         self.forfeited_maturity = self.forfeited_maturity.saturating_add(gain - credited);
         credited
     }
@@ -301,5 +369,131 @@ mod tests {
             credited_maturity(u64::MAX, expiry + 14 * DAY_MS, expiry),
             u64::MAX / 2
         );
+    }
+
+    fn neuron_id(byte: u8) -> NeuronId {
+        NeuronId { id: vec![byte; 32] }
+    }
+
+    fn caller() -> Principal {
+        Principal::from_text("2vxsx-fae").unwrap()
+    }
+
+    fn enforced() -> Participation {
+        Participation {
+            enforcement_start: Some(ms(ENFORCEMENT_START)),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn confirm_does_nothing_without_enforcement() {
+        let mut participation = Participation::default();
+        let now = ms(datetime!(2027-01-20 10:00));
+
+        assert_eq!(participation.confirm(&[neuron_id(1)], caller(), now), None);
+        assert!(participation.confirmations.is_empty());
+        assert_eq!(participation.expiry(&neuron_id(1)), None);
+        assert_eq!(
+            participation.reward_share_bps(&neuron_id(1), now),
+            FULL_SHARE_BPS
+        );
+    }
+
+    #[test]
+    fn confirm_records_every_neuron() {
+        let mut participation = enforced();
+        let now = ms(datetime!(2027-05-10 10:00));
+        let end_of_q2 = ms(datetime!(2027-07-01 00:00));
+
+        let valid_until = participation.confirm(&[neuron_id(1), neuron_id(2)], caller(), now);
+
+        assert_eq!(valid_until, Some(end_of_q2));
+        for id in [neuron_id(1), neuron_id(2)] {
+            assert_eq!(
+                participation.confirmations[&id],
+                Confirmation {
+                    confirmed_until: end_of_q2,
+                    confirmed_at: now,
+                    confirmed_by: caller(),
+                }
+            );
+            assert_eq!(participation.expiry(&id), Some(end_of_q2));
+        }
+    }
+
+    #[test]
+    fn confirm_keeps_a_later_date() {
+        let mut participation = enforced();
+        let later = ms(datetime!(2027-10-01 00:00));
+        participation.confirmations.insert(
+            neuron_id(1),
+            Confirmation {
+                confirmed_until: later,
+                confirmed_at: ms(datetime!(2027-06-20 00:00)),
+                confirmed_by: caller(),
+            },
+        );
+
+        let valid_until =
+            participation.confirm(&[neuron_id(1)], caller(), ms(datetime!(2027-05-10 10:00)));
+
+        assert_eq!(valid_until, Some(ms(datetime!(2027-07-01 00:00))));
+        assert_eq!(
+            participation.confirmations[&neuron_id(1)].confirmed_until,
+            later
+        );
+    }
+
+    #[test]
+    fn reward_share_follows_the_decay() {
+        let mut participation = enforced();
+        let start = ms(ENFORCEMENT_START);
+
+        assert_eq!(
+            participation.reward_share_bps(&neuron_id(1), start - DAY_MS),
+            10_000
+        );
+        assert_eq!(
+            participation.reward_share_bps(&neuron_id(1), start + 7 * DAY_MS),
+            7_500
+        );
+        assert_eq!(
+            participation.reward_share_bps(&neuron_id(1), start + 28 * DAY_MS),
+            0
+        );
+
+        participation.confirm(&[neuron_id(1)], caller(), start + 28 * DAY_MS);
+        assert_eq!(
+            participation.reward_share_bps(&neuron_id(1), start + 28 * DAY_MS),
+            10_000
+        );
+    }
+
+    #[test]
+    fn enforcement_start_must_not_be_in_the_past() {
+        let mut participation = Participation::default();
+        let now = ms(datetime!(2027-01-20 10:00));
+        let start = ms(ENFORCEMENT_START);
+
+        // in seconds instead of milliseconds, so in January 1970
+        assert!(participation
+            .set_enforcement_start(start / 1000, now)
+            .is_err());
+        assert!(participation.set_enforcement_start(now - 1, now).is_err());
+        assert_eq!(participation.enforcement_start, None);
+
+        assert_eq!(participation.set_enforcement_start(start, now), Ok(()));
+        assert_eq!(participation.enforcement_start, Some(start));
+
+        // passing the same value again after it has passed is fine
+        assert_eq!(
+            participation.set_enforcement_start(start, start + DAY_MS),
+            Ok(())
+        );
+        assert!(participation
+            .set_enforcement_start(start - DAY_MS, start + DAY_MS)
+            .is_err());
+        assert_eq!(participation.enforcement_start, Some(start));
     }
 }

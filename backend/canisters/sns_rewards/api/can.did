@@ -1,7 +1,8 @@
 type Args = record { token : text; neuron_id : NeuronId };
 type Args_1 = record { claim_reward_args : vec ClaimRewardArgs };
-type Args_2 = record { token_list : vec record { TokenSymbol; TokenInfo } };
-type Args_3 = variant { Upgrade : UpgradeArgs; Init : InitArgs };
+type Args_2 = record { neuron_ids : vec NeuronId };
+type Args_3 = record { token_list : vec record { TokenSymbol; TokenInfo } };
+type Args_4 = variant { Upgrade : UpgradeArgs; Init : InitArgs };
 type BuildVersion = record { major : nat32; minor : nat32; patch : nat32 };
 type ClaimRewardArgs = record { token : TokenSymbol; neuron_id : NeuronId };
 type ClaimRewardError = record {
@@ -17,6 +18,17 @@ type ClaimRewardErrorType = variant {
   TransferFailed : text;
   NeuronDoesNotExist;
   InternalError : text;
+};
+type ConfirmParticipationError = variant {
+  NotActive;
+  AlreadyInProgress;
+  NoNeurons;
+  InternalError : text;
+  AnonymousCaller;
+};
+type ConfirmParticipationSuccess = record {
+  neuron_ids : vec NeuronId;
+  confirmed_until : nat64;
 };
 type ConsentInfo = record {
   metadata : ConsentMessageMetadata;
@@ -61,7 +73,14 @@ type InitArgs = record {
 };
 type LineDisplayPage = record { lines : vec text };
 type NeuronId = record { id : blob };
-type Response = variant {
+type NeuronParticipation = record {
+  reward_share_bps : nat16;
+  expires_at : opt nat64;
+  confirmed_until : opt nat64;
+  neuron_id : NeuronId;
+};
+type Response = variant { Success; InternalError : text };
+type Response_1 = variant {
   Ok : bool;
   TokenSymbolInvalid : text;
   NeuronNotClaimed;
@@ -71,9 +90,20 @@ type Response = variant {
   NeuronDoesNotExist;
   InternalError : text;
 };
-type Response_1 = variant { Success; InternalError : text };
+type Response_2 = record {
+  now : nat64;
+  enforcement_start : opt nat64;
+  decay_period_ms : nat64;
+  confirmation_valid_until : opt nat64;
+  neurons : vec NeuronParticipation;
+};
+type Response_3 = variant { Success; InternalError : text };
 type Result = variant { Ok; Err : vec ClaimRewardError };
-type Result_1 = variant { Ok : ConsentInfo; Err : Icrc21Error };
+type Result_1 = variant {
+  Ok : ConfirmParticipationSuccess;
+  Err : ConfirmParticipationError;
+};
+type Result_2 = variant { Ok : ConsentInfo; Err : Icrc21Error };
 type SupportedStandard = record { url : text; name : text };
 type TokenInfo = record {
   fee : nat64;
@@ -81,13 +111,20 @@ type TokenInfo = record {
   ledger_id : principal;
 };
 type TokenSymbol = variant { ICP; OGY; WTN; GOLDAO; GLDT };
-type UpgradeArgs = record { version : BuildVersion; commit_hash : text };
-service : (Args_3) -> {
-  claim_reward : (Args) -> (Response);
+type UpgradeArgs = record {
+  version : BuildVersion;
+  commit_hash : text;
+  participation_enforcement_start : opt nat64;
+};
+service : (Args_4) -> {
+  burn_goldao_reserve_pool : (null) -> (Response);
+  claim_reward : (Args) -> (Response_1);
   claim_rewards_batch : (Args_1) -> (Result);
+  confirm_participation : () -> (Result_1);
+  get_participation_status : (Args_2) -> (Response_2) query;
   icrc10_supported_standards : () -> (vec SupportedStandard) query;
   icrc21_canister_call_consent_message : (ConsentMessageRequest) -> (
-      Result_1,
+      Result_2,
     ) query;
-  set_reward_token_types : (Args_2) -> (Response_1);
+  set_reward_token_types : (Args_3) -> (Response_3);
 }
