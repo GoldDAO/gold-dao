@@ -6,6 +6,7 @@ use sns_rewards_api_canister::init::InitArgs;
 use sns_rewards_api_canister::post_upgrade::UpgradeArgs;
 use sns_rewards_api_canister::Args;
 use std::collections::HashMap;
+use types::CanisterWasm;
 
 pub fn setup_rewards_canister(
     pic: &PocketIc,
@@ -13,11 +14,26 @@ pub fn setup_rewards_canister(
     sns_canister_id: &Principal,
     controller: &Principal,
 ) -> Principal {
+    setup_rewards_canister_with_wasm(
+        pic,
+        token_ledgers,
+        sns_canister_id,
+        controller,
+        wasms::REWARDS.clone(),
+    )
+}
+
+pub fn setup_rewards_canister_with_wasm(
+    pic: &PocketIc,
+    token_ledgers: &HashMap<String, Principal>,
+    sns_canister_id: &Principal,
+    controller: &Principal,
+    rewards_wasm: CanisterWasm,
+) -> Principal {
     let sns_subnet = pic.topology().get_sns().unwrap();
     let rewards_canister =
         pic.create_canister_on_subnet(Some(controller.clone()), None, sns_subnet);
 
-    let rewards_wasm = wasms::REWARDS.clone();
     pic.add_cycles(rewards_canister, 100_000_000_000_000_000);
     pic.set_controllers(
         rewards_canister,
@@ -63,13 +79,14 @@ pub fn upgrade_rewards_canister(
     pic: &PocketIc,
     canister_id: Principal,
     controller: &Principal,
+    participation_enforcement_start: Option<u64>,
 ) -> std::result::Result<(), RejectResponse> {
     let rewards_wasm = wasms::REWARDS.clone();
 
     let upgrade_args = Args::Upgrade(UpgradeArgs {
         version: BuildVersion::min(),
         commit_hash: "Test".to_string(),
-        participation_enforcement_start: None,
+        participation_enforcement_start,
     });
 
     let encoded_args = encode_one(upgrade_args).expect("Failed to encode upgrade args");

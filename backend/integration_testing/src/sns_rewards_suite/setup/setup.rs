@@ -1,4 +1,4 @@
-use super::setup_rewards::setup_rewards_canister;
+use super::setup_rewards::setup_rewards_canister_with_wasm;
 use crate::sns_rewards_suite::setup::setup_gldt_ledger::setup_gldt_ledger;
 use crate::sns_test_env::sns_test_env::SnsTestEnv;
 use crate::sns_test_env::utils::generate_neuron_data;
@@ -17,7 +17,7 @@ use std::{
     collections::HashMap,
     time::{Duration, SystemTime},
 };
-use types::TokenSymbol;
+use types::{CanisterWasm, TokenSymbol};
 
 pub fn setup_reward_pools(
     mut pic: &PocketIc,
@@ -96,6 +96,7 @@ pub struct RewardsTestEnvBuilder {
     neurons_to_create: usize,
     initial_reward_pool_amount: Nat,
     ledger_fees: HashMap<String, Nat>,
+    rewards_wasm: CanisterWasm,
 }
 
 impl RewardsTestEnvBuilder {
@@ -108,6 +109,7 @@ impl RewardsTestEnvBuilder {
             initial_ledger_accounts: vec![],
             initial_reward_pool_amount: Nat::from(0u64),
             ledger_fees: HashMap::new(),
+            rewards_wasm: wasms::REWARDS.clone(),
         }
     }
 
@@ -137,6 +139,13 @@ impl RewardsTestEnvBuilder {
 
     pub fn add_random_neurons(mut self, amount: usize) -> Self {
         self.neurons_to_create = amount;
+        self
+    }
+
+    /// Installs this sns_rewards wasm instead of the one built from this branch, e.g. to
+    /// test an upgrade from the version on mainnet.
+    pub fn with_rewards_wasm(mut self, wasm: CanisterWasm) -> Self {
+        self.rewards_wasm = wasm;
         self
     }
 
@@ -186,8 +195,13 @@ impl RewardsTestEnvBuilder {
             "goldao_ledger_canister_id".to_string(),
             gld_sns_test_env.ledger_id,
         );
-        let rewards_canister_id =
-            setup_rewards_canister(&pic, &token_ledgers, &sns_gov_canister_id, &self.controller);
+        let rewards_canister_id = setup_rewards_canister_with_wasm(
+            &pic,
+            &token_ledgers,
+            &sns_gov_canister_id,
+            &self.controller,
+            self.rewards_wasm,
+        );
 
         let token_ledger_ids: Vec<Principal> =
             token_ledgers.iter().map(|(_, id)| id.clone()).collect();
