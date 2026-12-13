@@ -3,8 +3,12 @@ use serde::{Deserialize, Serialize};
 use sns_governance_canister::types::NeuronId;
 use types::TimestampMillis;
 
+/// The most neuron IDs one call accepts.
+pub const MAX_NEURON_IDS: usize = 500;
+
 #[derive(CandidType, Serialize, Deserialize, Debug, Clone)]
 pub struct Args {
+    /// At most `MAX_NEURON_IDS`; a longer list is rejected.
     pub neuron_ids: Vec<NeuronId>,
 }
 

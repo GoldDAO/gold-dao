@@ -2,15 +2,20 @@ use crate::model::participation::{confirmation_valid_until, Participation, DECAY
 use crate::state::read_state;
 use ic_cdk::query;
 use sns_governance_canister::types::NeuronId;
-use sns_rewards_api_canister::get_participation_status::NeuronParticipation;
 pub use sns_rewards_api_canister::get_participation_status::{
     Args as GetParticipationStatusArgs, Response as GetParticipationStatusResponse,
 };
+use sns_rewards_api_canister::get_participation_status::{NeuronParticipation, MAX_NEURON_IDS};
 use types::TimestampMillis;
 use utils::env::Environment;
 
 #[query]
 fn get_participation_status(args: GetParticipationStatusArgs) -> GetParticipationStatusResponse {
+    if args.neuron_ids.len() > MAX_NEURON_IDS {
+        ic_cdk::trap(format!(
+            "get_participation_status accepts at most {MAX_NEURON_IDS} neuron IDs"
+        ));
+    }
     read_state(|state| {
         participation_status(&state.data.participation, args.neuron_ids, state.env.now())
     })
