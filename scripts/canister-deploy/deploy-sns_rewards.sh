@@ -35,9 +35,25 @@ if [[ $REINSTALL == "reinstall" ]]; then
   }})"
 
 else
+  # When unconfirmed neurons start to lose rewards (SNS proposal 428), in
+  # milliseconds since the Unix epoch. Set PARTICIPATION_ENFORCEMENT_START when
+  # starting the deploy job; without it the canister keeps the start it has. A
+  # start in the past makes the upgrade fail.
+  ENFORCEMENT_START_FIELD=""
+  if [[ -n $PARTICIPATION_ENFORCEMENT_START ]]; then
+    if [[ ! $PARTICIPATION_ENFORCEMENT_START =~ ^[0-9]{13}$ ]]; then
+      echo "Error: PARTICIPATION_ENFORCEMENT_START must be milliseconds since the Unix epoch (13 digits). Found $PARTICIPATION_ENFORCEMENT_START."
+      exit 2
+    fi
+    START_SECONDS=$((PARTICIPATION_ENFORCEMENT_START / 1000))
+    echo "Participation enforcement start: $(date -u -d "@$START_SECONDS" 2>/dev/null || date -u -r "$START_SECONDS")"
+    ENFORCEMENT_START_FIELD="participation_enforcement_start = opt ($PARTICIPATION_ENFORCEMENT_START : nat64);"
+  fi
+
   ARGUMENTS="(variant { Upgrade = record {
     version = $BUILD_VERSION;
     commit_hash = \"$COMMIT_SHA\";
+    $ENFORCEMENT_START_FIELD
   }})"
 fi
 
