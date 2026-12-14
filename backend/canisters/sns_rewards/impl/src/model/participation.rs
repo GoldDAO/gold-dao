@@ -169,6 +169,19 @@ impl Participation {
         self.forfeited_maturity = self.forfeited_maturity.saturating_add(gain - credited);
         credited
     }
+
+    /// Drops the confirmations under which a neuron's rewards had fallen to zero by
+    /// `now`, so the map doesn't keep every neuron that ever confirmed, and returns how
+    /// many it dropped. Without its confirmation a neuron expires at the enforcement
+    /// start, which is before the end of any confirmation, so its reward share at
+    /// `now` and later stays zero.
+    pub fn prune_expired(&mut self, now: TimestampMillis) -> usize {
+        let before = self.confirmations.len();
+        self.confirmations.retain(|_, confirmation| {
+            confirmation.confirmed_until.saturating_add(DECAY_PERIOD_MS) > now
+        });
+        before - self.confirmations.len()
+    }
 }
 
 /// Returns the end of the calendar quarter that contains `ts`, which is the first
@@ -603,5 +616,43 @@ mod tests {
                 ms(datetime!(2027-07-01 00:00))
             );
         }
+    }
+
+    #[test]
+    fn pruning_drops_only_confirmations_that_no_longer_earn() {
+        let mut participation = enforced();
+        let end_of_q2 = ms(datetime!(2027-07-01 00:00));
+        let end_of_q3 = ms(datetime!(2027-10-01 00:00));
+        // Valid until the end of Q2 (launch rule) and until the end of Q3.
+        participation.confirm(&[neuron_id(1)], caller(), ms(datetime!(2027-01-20 10:00)));
+        participation.confirm(&[neuron_id(2)], caller(), ms(datetime!(2027-08-01 10:00)));
+        let ids = [neuron_id(1), neuron_id(2), neuron_id(3)];
+        let shares = |participation: &Participation, now: TimestampMillis| {
+            let later = [now, now + DAY_MS, now + 400 * DAY_MS];
+            ids.iter()
+                .flat_map(|id| later.map(|t| participation.reward_share_bps(id, t)))
+                .collect::<Vec<u16>>()
+        };
+
+        // Still decaying: nothing is dropped.
+        let now = end_of_q2 + DECAY_PERIOD_MS - 1;
+        assert_eq!(participation.prune_expired(now), 0);
+
+        // The first confirmation earns nothing any more and goes; the shares don't change.
+        let now = end_of_q2 + DECAY_PERIOD_MS;
+        let before = shares(&participation, now);
+        assert_eq!(participation.prune_expired(now), 1);
+        assert_eq!(shares(&participation, now), before);
+        assert!(!participation.confirmations.contains_key(&neuron_id(1)));
+        assert_eq!(
+            participation.reward_share_bps(&neuron_id(2), now),
+            FULL_SHARE_BPS
+        );
+
+        let now = end_of_q3 + DECAY_PERIOD_MS;
+        let before = shares(&participation, now);
+        assert_eq!(participation.prune_expired(now), 1);
+        assert_eq!(shares(&participation, now), before);
+        assert!(participation.confirmations.is_empty());
     }
 }

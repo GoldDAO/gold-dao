@@ -90,6 +90,13 @@ pub async fn synchronise_neuron_data() {
     }
     info!("Successfully scanned {number_of_scanned_neurons} neurons.");
     mutate_state(|state| {
+        let pruned = state
+            .data
+            .participation
+            .prune_expired(state.data.neuron_system.sync_info.last_synced_start);
+        if pruned > 0 {
+            info!("Dropped {pruned} confirmations of participation that no longer earn.");
+        }
         state.data.neuron_system.sync_info.last_synced_end = timestamp_millis();
         state
             .data
