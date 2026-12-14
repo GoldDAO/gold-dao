@@ -12,7 +12,6 @@ many neurons from repeating it in a loop, a caller waits `COOLDOWN_MS` after a
 successful call.
 */
 
-use crate::guards::CallerGuard;
 use crate::state::{mutate_state, read_state};
 use candid::Principal;
 use ic_cdk::update;
@@ -52,10 +51,6 @@ fn confirm_participation_impl(
     if let Some(retry_at) = COOLDOWN.with(|cooldown| cooldown.borrow_mut().retry_at(caller, now)) {
         return Err(ConfirmParticipationError::RateLimited { retry_at });
     }
-    let Some(_guard) = CallerGuard::new(caller) else {
-        return Err(ConfirmParticipationError::AlreadyInProgress);
-    };
-
     let neuron_ids = read_state(|state| state.data.neuron_index.neurons_of(&caller));
     if neuron_ids.is_empty() {
         return Err(ConfirmParticipationError::NoNeurons);

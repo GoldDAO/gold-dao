@@ -18,14 +18,10 @@ const failureText = (failure: ConfirmParticipationFailure): string => {
       return `You confirmed a few minutes ago. You can confirm again after ${new Date(
         failure.retryAt
       ).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`;
-    case "AlreadyInProgress":
-      return "A confirmation for this principal is still running. Wait a moment and check the status again.";
     case "NotActive":
       return "Confirmations are not open yet.";
     case "AnonymousCaller":
       return "Connect your wallet to confirm.";
-    case "InternalError":
-      return `The confirmation failed: ${failure.message}. Please retry later.`;
   }
 };
 

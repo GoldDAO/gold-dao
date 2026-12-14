@@ -22,11 +22,9 @@ export type ParticipationStatus = {
 
 export type ConfirmParticipationFailure =
   | { kind: "NotActive" }
-  | { kind: "AlreadyInProgress" }
   | { kind: "RateLimited"; retryAt: number }
   | { kind: "NoNeurons" }
-  | { kind: "AnonymousCaller" }
-  | { kind: "InternalError"; message: string };
+  | { kind: "AnonymousCaller" };
 
 export type ConfirmParticipationOutcome =
   | { ok: true; neuronIds: string[]; confirmedUntil: number }

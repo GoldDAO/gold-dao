@@ -73,10 +73,8 @@ export interface ConfirmParticipationSuccess {
   'confirmed_until': bigint,
 }
 export type ConfirmParticipationError = { 'NotActive': null } |
-{ 'AlreadyInProgress': null } |
 { 'RateLimited': { 'retry_at': bigint } } |
 { 'NoNeurons': null } |
-{ 'InternalError': string } |
 { 'AnonymousCaller': null };
 export type ConfirmParticipationResult = { 'Ok': ConfirmParticipationSuccess } |
 { 'Err': ConfirmParticipationError };

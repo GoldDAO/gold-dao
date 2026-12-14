@@ -21,10 +21,8 @@ type ClaimRewardErrorType = variant {
 };
 type ConfirmParticipationError = variant {
   NotActive;
-  AlreadyInProgress;
   RateLimited : record { retry_at : nat64 };
   NoNeurons;
-  InternalError : text;
   AnonymousCaller;
 };
 type ConfirmParticipationSuccess = record {

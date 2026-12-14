@@ -86,10 +86,8 @@ export const idlFactory = ({ IDL }) => {
   });
   const ConfirmParticipationError = IDL.Variant({
     NotActive: IDL.Null,
-    AlreadyInProgress: IDL.Null,
     RateLimited: IDL.Record({ retry_at: IDL.Nat64 }),
     NoNeurons: IDL.Null,
-    InternalError: IDL.Text,
     AnonymousCaller: IDL.Null,
   });
   const ConfirmParticipationResult = IDL.Variant({

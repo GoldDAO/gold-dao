@@ -29,16 +29,7 @@ const confirm_participation = async (
       },
     };
   }
-  if ("InternalError" in error) {
-    return {
-      ok: false,
-      failure: { kind: "InternalError", message: error.InternalError },
-    };
-  }
   if ("NotActive" in error) return { ok: false, failure: { kind: "NotActive" } };
-  if ("AlreadyInProgress" in error) {
-    return { ok: false, failure: { kind: "AlreadyInProgress" } };
-  }
   if ("NoNeurons" in error) return { ok: false, failure: { kind: "NoNeurons" } };
   return { ok: false, failure: { kind: "AnonymousCaller" } };
 };

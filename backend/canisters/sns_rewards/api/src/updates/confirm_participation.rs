@@ -20,8 +20,6 @@ pub enum ConfirmParticipationError {
     AnonymousCaller,
     /// Confirmations open once an enforcement start is set.
     NotActive,
-    /// Another confirmation by the same caller is still running.
-    AlreadyInProgress,
     /// The caller confirmed a few minutes ago. Each call costs cycles, so a caller
     /// can call again only from `retry_at` on.
     RateLimited {
@@ -29,5 +27,4 @@ pub enum ConfirmParticipationError {
     },
     /// The caller has no permission on any neuron. Add it to a neuron as a hotkey first.
     NoNeurons,
-    InternalError(String),
 }
