@@ -50,6 +50,20 @@ else
     ENFORCEMENT_START_FIELD="participation_enforcement_start = opt ($PARTICIPATION_ENFORCEMENT_START : nat64);"
   fi
 
+  # Voters see the upgrade argument only as bytes, so the proposal summary (the
+  # CHANGELOG section of this version) must state the same start, as
+  # "participation_enforcement_start = opt 1_803_859_200_000", or none at all.
+  # `|| true`: the CI job sources this script under pipefail, so a section that
+  # states no start would otherwise end the job here without a message.
+  if [[ $NETWORK == "ic" ]]; then
+    STATED_START=$(awk -v version="$VERSION" '/^### \[/ {p = ($2 == "["version"]")} p' backend/canisters/sns_rewards/CHANGELOG.md |
+      grep -o 'participation_enforcement_start = opt [0-9_]*' | head -1 | grep -o '[0-9_]*$' | tr -d '_' || true)
+    if [[ "$STATED_START" != "$PARTICIPATION_ENFORCEMENT_START" ]]; then
+      echo "Error: the CHANGELOG of sns_rewards $VERSION states participation_enforcement_start '${STATED_START:-none}', but PARTICIPATION_ENFORCEMENT_START is '${PARTICIPATION_ENFORCEMENT_START:-not set}'. Make them match before sending the proposal."
+      exit 2
+    fi
+  fi
+
   ARGUMENTS="(variant { Upgrade = record {
     version = $BUILD_VERSION;
     commit_hash = \"$COMMIT_SHA\";
