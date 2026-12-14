@@ -35,6 +35,16 @@ ICRC3_CONFIG="record {
   constants = $ICRC3_CONSTANTS;
 }"
 
+# Who may call the governance methods (manage_sns_neuron, manual_token_transfer and the
+# others behind caller_is_governance_principal) in production: Gold DAO SNS governance and
+# gold_dao_master (wmy6h). No deployment key: a CI key on this list can command the
+# canister's GOLDAO neuron and move every token the canister holds. Every production
+# upgrade sends this list, so the canister always has exactly these.
+IC_AUTHORIZED_PRINCIPALS="vec {
+  principal \"$GOLDAO_SNS_GOVERNANCE_CANISTER_ID\";
+  principal \"wmy6h-hcvng-76kf7-uj5m2-tgm3w-nmo7m-avslw-qmsrg-32yuq-uccuk-5ae\"
+}"
+
 if [[ $REINSTALL == "reinstall" ]]; then
   if [[ $NETWORK =~ ^(local|staging)$ ]]; then
     TESTMODE=true
@@ -47,8 +57,8 @@ if [[ $REINSTALL == "reinstall" ]]; then
     GLDT_LEDGER_ID=6uad6-fqaaa-aaaam-abovq-cai
   elif [[ $NETWORK =~ ^(ic)$ ]]; then
     TESTMODE=false
-    AUTHORIZED_PRINCIPALS="vec { principal \"tr3th-kiaaa-aaaaq-aab6q-cai\"; principal \"2we4k-xim55-asne3-m7o22-fliz6-lmu6q-5pwc5-evfit-4scxr-itg7g-xae\" }"
-    WHITELIST="vec { principal \"tr3th-kiaaa-aaaaq-aab6q-cai\"; principal \"2we4k-xim55-asne3-m7o22-fliz6-lmu6q-5pwc5-evfit-4scxr-itg7g-xae\" }"
+    AUTHORIZED_PRINCIPALS=$IC_AUTHORIZED_PRINCIPALS
+    WHITELIST=$IC_AUTHORIZED_PRINCIPALS
     GLDT_LEDGER_ID=6c7su-kiaaa-aaaar-qaira-cai
   else
     echo "Error: unknown network for deployment. Found $NETWORK."
@@ -68,9 +78,15 @@ if [[ $REINSTALL == "reinstall" ]]; then
     icrc3_config = $ICRC3_CONFIG;
     }})"
 else
+  if [[ $NETWORK == "ic" ]]; then
+    UPGRADE_AUTHORIZED_PRINCIPALS="opt $IC_AUTHORIZED_PRINCIPALS"
+  else
+    UPGRADE_AUTHORIZED_PRINCIPALS="null"
+  fi
   ARGUMENTS="(variant { Upgrade = record {
     version = $BUILD_VERSION;
     commit_hash = \"$COMMIT_SHA\";
+    authorized_principals = $UPGRADE_AUTHORIZED_PRINCIPALS;
   }})"
 fi
 

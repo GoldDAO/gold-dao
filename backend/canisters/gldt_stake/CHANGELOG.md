@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - **Authorized principals on upgrade**: The upgrade argument takes an optional `authorized_principals` list. When given, it replaces the principals that may call the governance methods (`manage_sns_neuron`, `manual_token_transfer` and the other methods behind the same guard). Left out, the list stays as it is, so earlier upgrade arguments keep working. Until now the list could only be set at install, so taking a key off it needed a reinstall.
 
+#### Changed
+
+- **Production authorized principals**: Every production deployment, upgrade or reinstall, sets the list to Gold DAO SNS governance (`tr3th`) and `wmy6h`, the list the live canister already has. A reinstall used to put the production deployment key `2we4k` on it.
+
 ### [1.0.19] - 2026-11-19
 
 #### Changed
