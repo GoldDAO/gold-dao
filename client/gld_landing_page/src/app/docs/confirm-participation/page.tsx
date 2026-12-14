@@ -108,8 +108,10 @@ export default function Page () {
           paid back later.
         </li>
         <li>
-          A late confirmation restores the full share from the next daily scan
-          at 09:00 UTC.
+          The share is applied once a day, at the daily update at 09:00 UTC, to
+          the maturity the neuron gained since the update before. A late
+          confirmation therefore restores the full share at the next daily
+          update, for the whole day before it.
         </li>
         <li>
           Rewards that were already assigned to a neuron stay claimable.
