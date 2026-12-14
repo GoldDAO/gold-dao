@@ -37,8 +37,12 @@ if [[ $REINSTALL == "reinstall" ]]; then
 else
   # When unconfirmed neurons start to lose rewards (SNS proposal 428), in
   # milliseconds since the Unix epoch. Set PARTICIPATION_ENFORCEMENT_START when
-  # starting the deploy job; without it the canister keeps the start it has. A
-  # start in the past makes the upgrade fail.
+  # starting the deploy job; without it the canister keeps the start it has.
+  # The canister refuses a start in the past or more than a year ahead, which
+  # makes a proposal fail and leaves the canister stopped on staging, where this
+  # deploy stops it before the install. So the start is checked here first: on
+  # ic it has to leave at least MIN_START_LEAD_DAYS for the proposal to be
+  # adopted and executed, elsewhere at least an hour for the deploy.
   ENFORCEMENT_START_FIELD=""
   if [[ -n $PARTICIPATION_ENFORCEMENT_START ]]; then
     if [[ ! $PARTICIPATION_ENFORCEMENT_START =~ ^[0-9]{13}$ ]]; then
@@ -46,7 +50,26 @@ else
       exit 2
     fi
     START_SECONDS=$((PARTICIPATION_ENFORCEMENT_START / 1000))
-    echo "Participation enforcement start: $(date -u -d "@$START_SECONDS" 2>/dev/null || date -u -r "$START_SECONDS")"
+    START_DATE=$(date -u -d "@$START_SECONDS" 2>/dev/null || date -u -r "$START_SECONDS")
+    echo "Participation enforcement start: $START_DATE"
+
+    MIN_START_LEAD_DAYS=10
+    NOW_SECONDS=$(date +%s)
+    if [[ $NETWORK == "ic" ]]; then
+      MIN_LEAD_SECONDS=$((MIN_START_LEAD_DAYS * 24 * 60 * 60))
+      MIN_LEAD="$MIN_START_LEAD_DAYS days"
+    else
+      MIN_LEAD_SECONDS=$((60 * 60))
+      MIN_LEAD="an hour"
+    fi
+    if ((START_SECONDS - NOW_SECONDS < MIN_LEAD_SECONDS)); then
+      echo "Error: the participation enforcement start ($START_DATE) is less than $MIN_LEAD ahead. The canister refuses an upgrade that runs after the start."
+      exit 2
+    fi
+    if ((START_SECONDS - NOW_SECONDS > 365 * 24 * 60 * 60)); then
+      echo "Error: the participation enforcement start ($START_DATE) is more than a year ahead, which the canister refuses."
+      exit 2
+    fi
     ENFORCEMENT_START_FIELD="participation_enforcement_start = opt ($PARTICIPATION_ENFORCEMENT_START : nat64);"
   fi
 
