@@ -1,3 +1,4 @@
+use crate::model::neuron_index::NeuronIndex;
 use crate::model::neuron_system::NeuronSystem;
 use crate::model::participation::Participation;
 use crate::{model::payment_processor::PaymentProcessor, utils::TimeInterval};
@@ -160,6 +161,11 @@ pub struct Data {
     /// versions up to 1.1.5, hence the default.
     #[serde(default)]
     pub participation: Participation,
+    /// The neurons on which each principal holds a permission, for
+    /// `confirm_participation`. Filled after each install or upgrade and by the daily
+    /// sync. Missing in the state of versions up to 1.1.5, hence the default.
+    #[serde(default)]
+    pub neuron_index: NeuronIndex,
 }
 
 impl Default for Data {
@@ -180,6 +186,7 @@ impl Default for Data {
                 end_hour: 11,
             }),
             participation: Participation::default(),
+            neuron_index: NeuronIndex::default(),
         }
     }
 }

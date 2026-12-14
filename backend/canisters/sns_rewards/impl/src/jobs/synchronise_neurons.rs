@@ -58,6 +58,7 @@ pub async fn synchronise_neuron_data() {
                             .data
                             .neuron_system
                             .upsert_neuron(neuron, &mut state.data.participation);
+                        state.data.neuron_index.update(neuron);
                     });
                 });
                 let number_of_received_neurons = response.neurons.len();

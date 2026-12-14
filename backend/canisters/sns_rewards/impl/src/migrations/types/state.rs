@@ -1,3 +1,4 @@
+use crate::model::neuron_index::NeuronIndex;
 use crate::model::neuron_system::NeuronSystem;
 use crate::model::participation::Participation;
 use crate::state::Data;
@@ -64,6 +65,7 @@ impl From<DataV0> for Data {
             gldt_distribution_in_progress: None,
             neuron_sync_interval: v0.neuron_sync_interval,
             participation: Participation::default(),
+            neuron_index: NeuronIndex::default(),
         }
     }
 }

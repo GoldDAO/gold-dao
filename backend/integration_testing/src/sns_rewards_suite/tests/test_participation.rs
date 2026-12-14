@@ -115,7 +115,7 @@ fn confirm_participation_confirms_the_neurons_of_the_caller() {
     assert_eq!(confirmed.neuron_ids, alice_neurons);
     assert_eq!(confirmed.confirmed_until, END_OF_Q3_2024);
 
-    // A second call within ten minutes is refused, without a call to SNS governance.
+    // A second call within ten minutes is refused.
     let now = now_ms(&pic);
     match confirm_participation(&pic, alice, rewards, &()) {
         Err(ConfirmParticipationError::RateLimited { retry_at }) => {
@@ -158,6 +158,64 @@ fn confirm_participation_confirms_the_neurons_of_the_caller() {
             },
         ]
     );
+}
+
+/// SNS governance lists at most 100 neurons of a principal and can't page past them,
+/// so the neurons come from the index that sns_rewards keeps. The upgrade fills it, and
+/// the daily sync follows changes of permissions.
+#[test]
+fn confirm_participation_confirms_more_than_100_neurons_and_follows_the_sync() {
+    let test_env = default_test_setup();
+    let (alice, bob) = (random_principal(), random_principal());
+    let rewards = test_env.rewards_canister_id;
+    let neuron_ids = |neurons: &std::collections::HashMap<usize, _>| {
+        let mut ids: Vec<NeuronId> = neurons
+            .values()
+            .map(|neuron: &sns_governance_canister::types::Neuron| neuron.id.clone().unwrap())
+            .collect();
+        ids.sort();
+        ids
+    };
+
+    let (neurons, _) = generate_neuron_data(0, 150, 1, &vec![alice]);
+    test_env
+        .gld_sns_test_env
+        .reinstall_governance_with_neuron_data(&neurons);
+    tick_n_blocks(&test_env.pic.borrow(), 5);
+    set_enforcement_start(&test_env, now_ms(&test_env.pic.borrow()) + HOUR_MS);
+
+    {
+        let pic = test_env.pic.borrow();
+        let confirmed = confirm_participation(&pic, alice, rewards, &()).unwrap();
+        assert_eq!(confirmed.neuron_ids, neuron_ids(&neurons));
+    }
+
+    // Bob becomes the hotkey of ten of the neurons in place of Alice.
+    let (mut alice_neurons, _) = generate_neuron_data(0, 140, 1, &vec![alice]);
+    let (bob_neurons, _) = generate_neuron_data(140, 150, 1, &vec![bob]);
+    let bob_ids = neuron_ids(&bob_neurons);
+    alice_neurons.extend(bob_neurons);
+    test_env
+        .gld_sns_test_env
+        .reinstall_governance_with_neuron_data(&alice_neurons);
+    let pic = test_env.pic.borrow();
+    tick_n_blocks(&pic, 5);
+
+    // Until the next sync, sns_rewards doesn't know Bob's permissions.
+    assert_eq!(
+        confirm_participation(&pic, bob, rewards, &()),
+        Err(ConfirmParticipationError::NoNeurons)
+    );
+
+    // After the sync on Wednesday at 09:00, Bob confirms his ten neurons and Alice
+    // her 140.
+    pic.advance_time(Duration::from_millis(DAY_MS));
+    tick_n_blocks(&pic, 50);
+    let confirmed = confirm_participation(&pic, bob, rewards, &()).unwrap();
+    assert_eq!(confirmed.neuron_ids, bob_ids);
+    let confirmed = confirm_participation(&pic, alice, rewards, &()).unwrap();
+    assert_eq!(confirmed.neuron_ids.len(), 140);
+    assert!(confirmed.neuron_ids.iter().all(|id| !bob_ids.contains(id)));
 }
 
 #[test]
@@ -350,6 +408,8 @@ fn upgrade_from_1_1_5_keeps_the_state_and_sets_the_enforcement_start() {
     assert_eq!(get_all_neurons(&pic, user, rewards, &()), 10);
     assert_eq!(enforcement_start(), Some(start));
 
+    // The upgrade fills the neuron index, so confirmations work right away and not
+    // only after the next sync.
     let confirmed = confirm_participation(&pic, user, rewards, &()).unwrap();
     assert_eq!(confirmed.neuron_ids, neuron_ids);
 
