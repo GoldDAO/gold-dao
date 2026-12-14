@@ -39,6 +39,16 @@ fn post_upgrade(args: Args) {
             state.env.set_commit_hash(upgrade_args.commit_hash);
 
             bity_ic_canister_logger::init_with_logs(state.env.is_test_mode(), logs, traces);
+
+            if let Some(principals) = upgrade_args.authorized_principals {
+                info!(
+                    old = ?state.data.authorized_principals,
+                    new = ?principals,
+                    "Replacing the authorized principals"
+                );
+                state.data.authorized_principals = principals;
+            }
+
             init_canister(state);
             replace_icrc3(icrc3);
             start_default_archive_job();
