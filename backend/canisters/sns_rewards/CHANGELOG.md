@@ -30,7 +30,7 @@ This release implements SNS motion 428, the quarterly confirmation of participat
 
 #### Fixed
 
-- **Cycle drain through claims**: `claim_reward` and `claim_rewards_batch` refuse the anonymous principal and oversized arguments, in `canister_inspect_message` and again in a guard for calls from other canisters. `claim_rewards_batch` accepts at most 1,000 entries, claims a repeated neuron and token pair once, and finds the caller's neurons with one `list_neurons` call per 100 neurons (at most 500 neurons) instead of one `get_neuron` call per entry. An entry for a neuron that is not the caller's, or that does not exist, now fails with `NeuronHotKeyInvalid` instead of `NeuronDoesNotExist`.
+- **Cycle drain through claims**: `claim_reward` and `claim_rewards_batch` refuse the anonymous principal and oversized arguments, in `canister_inspect_message` and again in a guard for calls from other canisters. `claim_rewards_batch` accepts at most 1,000 entries, claims a repeated neuron and token pair once, and checks the caller's permissions with one `list_neurons` call instead of one `get_neuron` call per entry. SNS governance lists no more than the first 100 neurons of a principal, so for a caller with more, the claimed neurons missing from that list are looked up in the neuron index and each one found there is checked with a `get_neuron` call. Permissions are always checked with SNS governance at the time of the claim, because the rewards are paid to the caller. An entry for a neuron that is not the caller's, or that does not exist, now fails with `NeuronHotKeyInvalid` instead of `NeuronDoesNotExist`.
 
 ### [1.1.5] - 2026-06-20
 

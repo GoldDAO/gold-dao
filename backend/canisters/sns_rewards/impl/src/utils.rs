@@ -154,55 +154,35 @@ pub async fn fetch_neuron_data_by_id(neuron_id: &NeuronId) -> FetchNeuronDataByI
     }
 }
 
-/// SNS governance returns at most 100 neurons per `list_neurons` call.
-const LIST_NEURONS_PAGE_SIZE: u32 = 100;
-/// Bounds the work of one listing to 500 neurons. In December 2026 no principal held
-/// more than 89 GOLDAO neurons, apart from NNS governance, which controls the
-/// Neurons' Fund neurons and never calls sns_rewards.
-pub const MAX_LISTED_NEURONS: usize = 500;
+/// SNS governance returns at most 100 neurons per `list_neurons` call. With
+/// `of_principal` it returns the first 100 neurons of that principal and ignores
+/// `start_page_at`, so the others can't be listed.
+pub const LIST_NEURONS_PAGE_SIZE: usize = 100;
 const LIST_NEURONS_TIMEOUT_SECONDS: u32 = 60;
 
-/// Returns the IDs of the neurons on which `principal` has a permission, the same rule
-/// as `authenticate_by_hotkey`, with at most `MAX_LISTED_NEURONS` IDs.
-pub async fn list_neuron_ids_of(principal: Principal) -> Result<BTreeSet<NeuronId>, String> {
+/// Returns the IDs of the neurons on which `principal` holds a permission now, the same
+/// rule as `authenticate_by_hotkey`, with one call to SNS governance: all of them when
+/// there are fewer than `LIST_NEURONS_PAGE_SIZE`, otherwise that many of them.
+pub async fn list_first_neuron_ids_of(principal: Principal) -> Result<BTreeSet<NeuronId>, String> {
     let governance = read_state(|state| state.data.sns_governance_canister);
-    let mut neuron_ids = BTreeSet::new();
-    let mut start_page_at = None;
-
-    for _ in 0..MAX_LISTED_NEURONS / LIST_NEURONS_PAGE_SIZE as usize {
-        let args = sns_governance_canister::list_neurons::Args {
-            limit: LIST_NEURONS_PAGE_SIZE,
-            start_page_at: start_page_at.take(),
-            of_principal: Some(principal),
-        };
-        let response: sns_governance_canister::list_neurons::Response =
-            Call::bounded_wait(governance, "list_neurons")
-                .change_timeout(LIST_NEURONS_TIMEOUT_SECONDS)
-                .with_arg(&args)
-                .await
-                .map_err(|error| format!("list_neurons failed: {error:?}"))?
-                .candid()
-                .map_err(|error| {
-                    format!("list_neurons returned an unexpected response: {error:?}")
-                })?;
-
-        let page_len = response.neurons.len();
-        let mut new_ids = 0;
-        for neuron_id in response.neurons.into_iter().filter_map(|neuron| neuron.id) {
-            start_page_at = Some(neuron_id.clone());
-            if neuron_ids.insert(neuron_id) {
-                new_ids += 1;
-            }
-        }
-        // A short page is the last one. A page without new IDs means the governance
-        // canister did not move on from start_page_at, so stop instead of looping.
-        if page_len < LIST_NEURONS_PAGE_SIZE as usize || new_ids == 0 {
-            return Ok(neuron_ids);
-        }
-    }
-
-    warn!(%principal, "Stopped listing neurons after {MAX_LISTED_NEURONS} neurons");
-    Ok(neuron_ids)
+    let args = sns_governance_canister::list_neurons::Args {
+        limit: LIST_NEURONS_PAGE_SIZE as u32,
+        start_page_at: None,
+        of_principal: Some(principal),
+    };
+    let response: sns_governance_canister::list_neurons::Response =
+        Call::bounded_wait(governance, "list_neurons")
+            .change_timeout(LIST_NEURONS_TIMEOUT_SECONDS)
+            .with_arg(&args)
+            .await
+            .map_err(|error| format!("list_neurons failed: {error:?}"))?
+            .candid()
+            .map_err(|error| format!("list_neurons returned an unexpected response: {error:?}"))?;
+    Ok(response
+        .neurons
+        .into_iter()
+        .filter_map(|neuron| neuron.id)
+        .collect())
 }
 
 #[derive(Debug, PartialEq, Eq)]

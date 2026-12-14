@@ -10,6 +10,7 @@ use sns_rewards_api_canister::claim_rewards_batch::{
 use types::TokenSymbol;
 
 use crate::client::rewards::claim_rewards_batch;
+use crate::sns_rewards_suite::setup::setup_rewards::upgrade_rewards_canister;
 use crate::sns_test_env::utils::generate_neuron_data;
 use crate::{
     client::icrc1::client::{balance_of, transfer},
@@ -1085,4 +1086,110 @@ fn claim_rewards_batch_claims_each_pair_once_and_only_for_own_neurons() {
         balance_of(&pic, icp_ledger_id, other_neuron_account),
         Nat::from(reward)
     );
+}
+
+/// SNS governance lists no more than the first 100 neurons of a principal. For a caller
+/// with more, the claimed neurons missing from that list come from the neuron index and
+/// each is checked with SNS governance, so a permission removed since the index was
+/// filled no longer counts.
+#[test]
+fn claim_rewards_batch_pays_more_than_100_neurons_and_checks_permissions_now() {
+    let test_env = default_test_setup();
+    let pic = test_env.pic.borrow();
+    let rewards = test_env.rewards_canister_id;
+    let icp_ledger_id = *test_env
+        .token_ledgers
+        .get("icp_ledger_canister_id")
+        .unwrap();
+    let (alice, bob) = (random_principal(), random_principal());
+
+    let (neurons, _) = generate_neuron_data(0, 150, 1, &vec![alice]);
+    let neuron_id = |i: usize| neurons.get(&i).unwrap().id.clone().unwrap();
+    test_env
+        .gld_sns_test_env
+        .reinstall_governance_with_neuron_data(&neurons);
+    tick_n_blocks(&pic, 5);
+    // An upgrade fills the neuron index, as the daily sync would.
+    upgrade_rewards_canister(&pic, rewards, &test_env.controller, None).unwrap();
+    tick_n_blocks(&pic, 10);
+
+    let reward = 1_000_000u64;
+    let fund = |ids: &[NeuronId]| {
+        for neuron_id in ids {
+            transfer(
+                &pic,
+                test_env.sns_gov_canister_id,
+                icp_ledger_id,
+                None,
+                Account {
+                    owner: rewards,
+                    subaccount: Some(neuron_id.clone().into()),
+                },
+                reward.into(),
+            )
+            .unwrap();
+        }
+        tick_n_blocks(&pic, 5);
+    };
+    let claim = |caller: Principal, ids: &[NeuronId]| {
+        let res = claim_rewards_batch(
+            &pic,
+            caller,
+            rewards,
+            &ClaimRewardBatchArgs {
+                claim_reward_args: ids
+                    .iter()
+                    .map(|neuron_id| ClaimRewardArgs {
+                        neuron_id: neuron_id.clone(),
+                        token: TokenSymbol::ICP,
+                    })
+                    .collect(),
+            },
+        );
+        tick_n_blocks(&pic, 10);
+        res
+    };
+    let balance = |owner: Principal| {
+        balance_of(
+            &pic,
+            icp_ledger_id,
+            Account {
+                owner,
+                subaccount: None,
+            },
+        )
+    };
+
+    let all: Vec<NeuronId> = (0..150).map(neuron_id).collect();
+    fund(&all);
+    assert_eq!(claim(alice, &all), Ok(()));
+    assert_eq!(balance(alice), Nat::from(150 * (reward - 10_000)));
+
+    // Bob takes neurons 140 to 149 in place of Alice. The index still has them as
+    // Alice's until the next sync.
+    let (mut changed, _) = generate_neuron_data(0, 140, 1, &vec![alice]);
+    let (bob_neurons, _) = generate_neuron_data(140, 150, 1, &vec![bob]);
+    changed.extend(bob_neurons);
+    test_env
+        .gld_sns_test_env
+        .reinstall_governance_with_neuron_data(&changed);
+    tick_n_blocks(&pic, 5);
+    let moved: Vec<NeuronId> = (140..150).map(neuron_id).collect();
+    fund(&moved);
+
+    let refused: Vec<ClaimRewardError> = moved
+        .iter()
+        .map(|neuron_id| ClaimRewardError {
+            neuron_id: neuron_id.clone(),
+            token: Some(TokenSymbol::ICP),
+            error: ClaimRewardErrorType::NeuronHotKeyInvalid,
+        })
+        .collect();
+    assert_eq!(claim(alice, &moved), Err(refused));
+    assert_eq!(balance(alice), Nat::from(150 * (reward - 10_000)));
+
+    // Bob has fewer than 100 neurons, so the list from SNS governance has all of them,
+    // and he can claim without waiting for the sync.
+    assert_eq!(claim(bob, &moved), Ok(()));
+    assert_eq!(balance(bob), Nat::from(10 * (reward - 10_000)));
 }
