@@ -25,7 +25,8 @@ export const neuronParticipationState = (
   if (expiresAt === null) return null;
   if (!neuron.rewardEligible) return { kind: "ineligible" };
   if (neuron.rewardShareBps === 0) return { kind: "stopped" };
-  if (status.now >= expiresAt) {
+  // At expiresAt itself the share is still 100%; it falls from the next moment.
+  if (status.now > expiresAt) {
     return {
       kind: "falling",
       rewardShareBps: neuron.rewardShareBps,

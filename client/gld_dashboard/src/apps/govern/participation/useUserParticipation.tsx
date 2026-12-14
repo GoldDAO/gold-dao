@@ -13,6 +13,9 @@ import {
 
 // The canister answers for at most this many neurons per call.
 const MAX_NEURON_IDS = 500;
+// The status changes at the daily update and with a confirmation, which refetches
+// it, so there is no need to ask again on every focus of the window.
+const STALE_TIME_MS = 5 * 60 * 1000;
 
 // Participation status of the connected user's neurons. Fails while the rewards
 // canister does not offer get_participation_status yet.
@@ -52,7 +55,14 @@ const useUserParticipation = () => {
         neurons: results.flatMap((result) => result.neurons),
       };
     },
-    enabled: isConnected && !!unauthenticatedAgent && neuronIds.length > 0,
+    // While the neuron list shows the previous principal's neurons after a switch
+    // of account, wait for the new list instead of asking for the old neurons.
+    enabled:
+      isConnected &&
+      !!unauthenticatedAgent &&
+      !neurons.isPlaceholderData &&
+      neuronIds.length > 0,
+    staleTime: STALE_TIME_MS,
     retry: 1,
   });
 };
