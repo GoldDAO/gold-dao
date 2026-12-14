@@ -138,7 +138,9 @@ fn confirm_participation_consent(
         ("Method".to_string(), args.method.clone()),
         (
             "Neurons".to_string(),
-            "All GOLDAO neurons this principal can manage".to_string(),
+            "Every GOLDAO neuron on which this principal is the controller or a hotkey, as of \
+             the last daily update at 09:00 UTC"
+                .to_string(),
         ),
         (
             "Rewards kept through".to_string(),
@@ -147,8 +149,9 @@ fn confirm_participation_consent(
     ];
     let generic_message = format!(
         "You confirm that you take part in Gold DAO governance: you vote yourself, or you \
-         chose the neuron you follow. This applies to all GOLDAO neurons this principal can \
-         manage and keeps their rewards through {last_day} (UTC)"
+         chose the neuron you follow. This applies to every GOLDAO neuron on which this \
+         principal is the controller or a hotkey, as of the last daily update at 09:00 UTC, \
+         and keeps their rewards through {last_day} (UTC)"
     );
 
     create_consent_info(

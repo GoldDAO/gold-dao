@@ -13,7 +13,7 @@ const OUTLINED_DARK = "dark:border-content/40 dark:text-content";
 const failureText = (failure: ConfirmParticipationFailure): string => {
   switch (failure.kind) {
     case "NoNeurons":
-      return "This principal is not a hotkey of any GOLDAO neuron. Add it to your neurons first, then confirm.";
+      return "At the last daily update (09:00 UTC) this principal was not a hotkey of any GOLDAO neuron. Add it to your neurons, then confirm after the next update.";
     case "RateLimited":
       return `You confirmed a few minutes ago. You can confirm again after ${new Date(
         failure.retryAt
@@ -91,7 +91,9 @@ const ConfirmParticipation = ({
         <Result status="success" actions={closeButton}>
           {countNeurons(outcome.neuronIds.length)} confirmed until{" "}
           {formatLastDay(outcome.confirmedUntil)}. The change shows in your
-          rewards from the next daily update.
+          rewards from the next daily update. A neuron or hotkey added since
+          the last daily update at 09:00 UTC can be confirmed after the next
+          one.
         </Result>
       );
     }

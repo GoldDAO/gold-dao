@@ -70,7 +70,7 @@ const describe = (
       return {
         tone: "success",
         title: `Participation confirmed until ${formatLastDay(card.until)}`,
-        text: "You can confirm again in the last 2 weeks before that date. New and split neurons need their own confirmation.",
+        text: "You can confirm again in the last 2 weeks before that date. New and split neurons, and neurons you add, need their own confirmation, from the daily update at 09:00 UTC after they appear.",
         canConfirm: false,
       };
   }
