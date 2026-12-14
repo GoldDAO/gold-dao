@@ -82,6 +82,7 @@ export interface GetParticipationStatusArgs { 'neuron_ids': Array<NeuronId> }
 export interface NeuronParticipation {
   'reward_share_bps': number,
   'expires_at': [] | [bigint],
+  'reward_eligible': boolean,
   'confirmed_until': [] | [bigint],
   'neuron_id': NeuronId,
 }

@@ -75,6 +75,7 @@ type NeuronId = record { id : blob };
 type NeuronParticipation = record {
   reward_share_bps : nat16;
   expires_at : opt nat64;
+  reward_eligible : bool;
   confirmed_until : opt nat64;
   neuron_id : NeuronId;
 };

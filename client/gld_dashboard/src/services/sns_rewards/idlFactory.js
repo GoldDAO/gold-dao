@@ -100,6 +100,7 @@ export const idlFactory = ({ IDL }) => {
   const NeuronParticipation = IDL.Record({
     reward_share_bps: IDL.Nat16,
     expires_at: IDL.Opt(IDL.Nat64),
+    reward_eligible: IDL.Bool,
     confirmed_until: IDL.Opt(IDL.Nat64),
     neuron_id: NeuronId,
   });

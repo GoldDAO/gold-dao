@@ -8,6 +8,9 @@ export type NeuronParticipationStatus = {
   expiresAt: number | null;
   // Share of the maturity gain that counts towards rewards now, 10_000 is 100%.
   rewardShareBps: number;
+  // Whether the neuron met the conditions for rewards (dissolve delay of two years,
+  // not dissolving) at the last daily update. If not, it earns nothing either way.
+  rewardEligible: boolean;
 };
 
 export type ParticipationStatus = {

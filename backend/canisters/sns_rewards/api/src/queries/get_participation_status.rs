@@ -36,4 +36,9 @@ pub struct NeuronParticipation {
     /// Share of the neuron's maturity gain that counts towards rewards right now,
     /// in basis points (10_000 is 100%).
     pub reward_share_bps: u16,
+    /// Whether the neuron met the conditions for rewards at the last daily update: a
+    /// dissolve delay of at least 730 days and not dissolving. A neuron that didn't
+    /// earns nothing, confirmed or not, and its confirmation changes nothing until it
+    /// meets them.
+    pub reward_eligible: bool,
 }

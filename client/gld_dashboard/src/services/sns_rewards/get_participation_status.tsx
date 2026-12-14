@@ -26,6 +26,7 @@ const get_participation_status = async (
       confirmedUntil: fromOpt(neuron.confirmed_until),
       expiresAt: fromOpt(neuron.expires_at),
       rewardShareBps: neuron.reward_share_bps,
+      rewardEligible: neuron.reward_eligible,
     })),
   };
 };

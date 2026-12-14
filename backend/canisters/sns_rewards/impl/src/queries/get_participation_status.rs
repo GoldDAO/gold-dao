@@ -17,12 +17,21 @@ fn get_participation_status(args: GetParticipationStatusArgs) -> GetParticipatio
         ));
     }
     read_state(|state| {
-        participation_status(&state.data.participation, args.neuron_ids, state.env.now())
+        let tracked = &state.data.neuron_system.neuron_maturity;
+        participation_status(
+            &state.data.participation,
+            |neuron_id| tracked.contains_key(neuron_id),
+            args.neuron_ids,
+            state.env.now(),
+        )
     })
 }
 
+/// `reward_eligible` tells whether the daily update tracks a neuron, which it does
+/// only for neurons that meet the conditions for rewards.
 fn participation_status(
     participation: &Participation,
+    reward_eligible: impl Fn(&NeuronId) -> bool,
     neuron_ids: Vec<NeuronId>,
     now: TimestampMillis,
 ) -> GetParticipationStatusResponse {
@@ -42,6 +51,7 @@ fn participation_status(
                     .map(|confirmation| confirmation.confirmed_until),
                 expires_at: participation.expiry(&neuron_id),
                 reward_share_bps: participation.reward_share_bps(&neuron_id, now),
+                reward_eligible: reward_eligible(&neuron_id),
                 neuron_id,
             })
             .collect(),
@@ -63,6 +73,7 @@ mod tests {
     fn status_before_enforcement_is_set() {
         let status = participation_status(
             &Participation::default(),
+            |_| true,
             vec![NeuronId { id: vec![1; 32] }],
             ENFORCEMENT_START,
         );
@@ -76,6 +87,7 @@ mod tests {
                 confirmed_until: None,
                 expires_at: None,
                 reward_share_bps: 10_000,
+                reward_eligible: true,
             }]
         );
     }
@@ -86,7 +98,11 @@ mod tests {
             enforcement_start: Some(ENFORCEMENT_START),
             ..Default::default()
         };
-        let (confirmed, unconfirmed) = (NeuronId { id: vec![1; 32] }, NeuronId { id: vec![2; 32] });
+        let (confirmed, unconfirmed, dissolving) = (
+            NeuronId { id: vec![1; 32] },
+            NeuronId { id: vec![2; 32] },
+            NeuronId { id: vec![3; 32] },
+        );
         participation.confirm(
             &[confirmed.clone()],
             Principal::from_slice(&[1]),
@@ -96,7 +112,8 @@ mod tests {
 
         let status = participation_status(
             &participation,
-            vec![confirmed.clone(), unconfirmed.clone()],
+            |neuron_id| neuron_id != &dissolving,
+            vec![confirmed.clone(), unconfirmed.clone(), dissolving.clone()],
             now,
         );
 
@@ -112,12 +129,21 @@ mod tests {
                     confirmed_until: Some(END_OF_Q2),
                     expires_at: Some(END_OF_Q2),
                     reward_share_bps: 10_000,
+                    reward_eligible: true,
                 },
                 NeuronParticipation {
                     neuron_id: unconfirmed,
                     confirmed_until: None,
                     expires_at: Some(ENFORCEMENT_START),
                     reward_share_bps: 7_500,
+                    reward_eligible: true,
+                },
+                NeuronParticipation {
+                    neuron_id: dissolving,
+                    confirmed_until: None,
+                    expires_at: Some(ENFORCEMENT_START),
+                    reward_share_bps: 7_500,
+                    reward_eligible: false,
                 },
             ]
         );

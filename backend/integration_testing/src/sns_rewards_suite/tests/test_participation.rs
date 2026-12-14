@@ -151,12 +151,14 @@ fn confirm_participation_confirms_the_neurons_of_the_caller() {
                 confirmed_until: Some(END_OF_Q3_2024),
                 expires_at: Some(END_OF_Q3_2024),
                 reward_share_bps: 10_000,
+                reward_eligible: true,
             },
             NeuronParticipation {
                 neuron_id: bob_neurons[0].clone(),
                 confirmed_until: None,
                 expires_at: Some(start),
                 reward_share_bps: 10_000,
+                reward_eligible: true,
             },
         ]
     );

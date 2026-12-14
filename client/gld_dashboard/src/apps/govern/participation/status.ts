@@ -12,7 +12,10 @@ export type NeuronParticipationState =
   | { kind: "due"; deadline: number }
   // Rewards fall and reach zero at `zeroAt`.
   | { kind: "falling"; rewardShareBps: number; zeroAt: number }
-  | { kind: "stopped" };
+  | { kind: "stopped" }
+  // Earns no rewards whether confirmed or not: dissolve delay below two years,
+  // dissolving, or not seen by the daily update yet.
+  | { kind: "ineligible" };
 
 export const neuronParticipationState = (
   neuron: NeuronParticipationStatus,
@@ -20,6 +23,7 @@ export const neuronParticipationState = (
 ): NeuronParticipationState | null => {
   const expiresAt = neuron.expiresAt;
   if (expiresAt === null) return null;
+  if (!neuron.rewardEligible) return { kind: "ineligible" };
   if (neuron.rewardShareBps === 0) return { kind: "stopped" };
   if (status.now >= expiresAt) {
     return {
@@ -47,14 +51,18 @@ export type ParticipationCardState =
   | { kind: "confirmed"; until: number };
 
 // Returns what the card above the neuron list shows, or null to show nothing:
-// while the canister has no enforcement start, or the user has no neurons.
+// while the canister has no enforcement start, or the user has no neurons that
+// meet the conditions for rewards.
 export const participationCardState = (
   status: ParticipationStatus | undefined
 ): ParticipationCardState | null => {
   if (!status || status.enforcementStart === null) return null;
   const states = status.neurons
     .map((neuron) => neuronParticipationState(neuron, status))
-    .filter((state): state is NeuronParticipationState => state !== null);
+    .filter(
+      (state): state is NeuronParticipationState =>
+        state !== null && state.kind !== "ineligible"
+    );
   if (!states.length) return null;
 
   const stopped = states.filter((state) => state.kind === "stopped");

@@ -45,6 +45,13 @@ const BadgeParticipation = ({
           title: "Not confirmed in time",
           className: "bg-danger/15",
         };
+      case "ineligible":
+        return {
+          label: "Not eligible",
+          title:
+            "Earns no rewards: the dissolve delay is below two years or the neuron is dissolving. New neurons count from the next daily update at 09:00 UTC.",
+          className: "bg-surface-secondary",
+        };
     }
   })();
 
