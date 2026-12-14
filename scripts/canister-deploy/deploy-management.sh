@@ -10,10 +10,13 @@ if [[ $REINSTALL == "reinstall" ]]; then
   if [[ $NETWORK =~ ^(local|staging)$ ]]; then
     TESTMODE=true
     # the key that runs this deploy (in CI the PEM_FILE_STAGING key)
-    AUTHORIZED_PRINCIPAL=$(dfx identity get-principal)
+    AUTHORIZED_PRINCIPALS="principal \"$(dfx identity get-principal)\";"
   elif [[ $NETWORK =~ ^(ic)$ ]]; then
     TESTMODE=false
-    AUTHORIZED_PRINCIPAL=2we4k-xim55-asne3-m7o22-fliz6-lmu6q-5pwc5-evfit-4scxr-itg7g-xae
+    # Gold DAO SNS governance and gold_dao_master (wmy6h), no deployment key. The list is set
+    # at install only: a release tagged management-vX.Y.Z-reinstall applies it. The canister
+    # keeps nothing else than the maintenance flag, which a reinstall sets to false.
+    AUTHORIZED_PRINCIPALS="principal \"tr3th-kiaaa-aaaaq-aab6q-cai\"; principal \"wmy6h-hcvng-76kf7-uj5m2-tgm3w-nmo7m-avslw-qmsrg-32yuq-uccuk-5ae\";"
   else
     echo "Error: unknown network for deployment. Found $NETWORK."
     exit 2
@@ -23,7 +26,7 @@ if [[ $REINSTALL == "reinstall" ]]; then
     test_mode = $TESTMODE;
     commit_hash = \"$COMMIT_SHA\";
     version = $BUILD_VERSION;
-    authorized_principals = vec { principal \"$AUTHORIZED_PRINCIPAL\"; };
+    authorized_principals = vec { $AUTHORIZED_PRINCIPALS };
   }})"
 
 else
