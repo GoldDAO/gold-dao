@@ -9,6 +9,7 @@ pub mod process_rewards;
 // pub mod proposal_voting;
 pub mod start_dissolving;
 pub mod test_icrc3;
+pub mod upgrade;
 pub mod user_flows;
 pub mod withdraw;
 
