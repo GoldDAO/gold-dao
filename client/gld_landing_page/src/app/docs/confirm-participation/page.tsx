@@ -12,7 +12,7 @@ export default function Page () {
   return (
     <DocsPage
       slug='confirm-participation'
-      lead='From 1 March 2027 a GOLDAO neuron receives its full rewards only while its owner confirms once a quarter that they take part in governance. The confirmation is one click in the Gold DAO app.'
+      lead='From 1 February 2027 a GOLDAO neuron receives its full rewards only while its owner confirms once a quarter that they take part in governance. The confirmation is one click in the Gold DAO app.'
     >
       <h2>What you confirm</h2>
       <p>
@@ -97,7 +97,7 @@ export default function Page () {
 
       <h2>Without a confirmation</h2>
       <p>
-        When a confirmation runs out, or on 1 March 2027 for a neuron that was
+        When a confirmation runs out, or on 1 February 2027 for a neuron that was
         never confirmed, the rewards of the neuron fall in a straight line over
         28 days. After 14 days it receives half of its usual share, after 28
         days nothing.

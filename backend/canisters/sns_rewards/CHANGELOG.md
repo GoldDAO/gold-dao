@@ -10,12 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 This release implements SNS motion 428, the quarterly confirmation of participation, and sets when it starts.
 
-- **Start: 1 March 2027, 00:00 UTC.** The upgrade argument of this proposal sets `participation_enforcement_start = opt 1_803_859_200_000` (milliseconds since the Unix epoch). Until then every neuron earns rewards as before.
+- **Start: 1 February 2027, 00:00 UTC.** The upgrade argument of this proposal sets `participation_enforcement_start = opt 1_801_440_000_000` (milliseconds since the Unix epoch). Until then every neuron earns rewards as before.
 - **What neuron owners do**: confirm once per quarter that "I vote myself, or I chose the neuron I follow", on the Govern page of app.gold-dao.org or by calling `confirm_participation`. One confirmation covers every GOLDAO neuron on which the confirming principal had a permission, for example as a hotkey, at the last daily update (09:00 UTC). New and split neurons, and neurons that get a new hotkey, can be confirmed from the next daily update on.
 - **Launch**: a confirmation made from now until 31 March 2027 is valid until 30 June 2027. After that, a confirmation is valid until the end of its quarter, or of the next quarter when made in the last 14 days of a quarter.
 - **Without a confirmation**: from the start, or from the end of the confirmed period, the share of a neuron's maturity gain that counts towards rewards falls linearly from 100% to 0% over 28 days. What a neuron loses goes to the confirmed neurons and is not paid back after a late confirmation.
 - **Neurons owned by canisters** (such as the ORIGYN neuron controller) must call `confirm_participation` from that canister.
-- **No way back after the start**: a downgrade to 1.1.5 drops all confirmations and the start, and once 1 March 2027 has passed it can't be set again as the start.
+- **No way back after the start**: a downgrade to 1.1.5 drops all confirmations and the start, and once 1 February 2027 has passed it can't be set again as the start.
 
 #### Added
 

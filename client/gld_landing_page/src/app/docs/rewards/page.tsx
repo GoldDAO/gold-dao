@@ -28,7 +28,7 @@ export default function Page () {
           below).
         </li>
         <li>
-          From 1 March 2027: its owner confirmed participation for the current
+          From 1 February 2027: its owner confirmed participation for the current
           quarter, see{' '}
           <Link href={docsPath('confirm-participation')}>
             Confirm participation

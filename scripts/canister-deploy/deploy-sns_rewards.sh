@@ -52,7 +52,7 @@ else
 
   # Voters see the upgrade argument only as bytes, so the proposal summary (the
   # CHANGELOG section of this version) must state the same start, as
-  # "participation_enforcement_start = opt 1_803_859_200_000", or none at all.
+  # "participation_enforcement_start = opt 1_801_440_000_000", or none at all.
   # `|| true`: the CI job sources this script under pipefail, so a section that
   # states no start would otherwise end the job here without a message.
   if [[ $NETWORK == "ic" ]]; then
