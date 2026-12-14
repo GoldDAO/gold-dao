@@ -323,4 +323,59 @@ mod tests {
             1_500
         );
     }
+
+    #[test]
+    fn a_neuron_that_appears_after_the_start_needs_its_own_confirmation() {
+        let (mut system, mut participation) = (NeuronSystem::default(), enforced_participation());
+        let start = enforcement_start();
+        let mut parent = eligible_neuron();
+        confirm_until(&mut participation, &parent, start + 120 * DAY_MS);
+        sync(
+            &mut system,
+            &mut participation,
+            &mut parent,
+            0,
+            start + 40 * DAY_MS,
+        );
+
+        // Split off the confirmed neuron 41 days after the start: the maturity it
+        // brings is not counted, and its gains count only once it is confirmed.
+        let mut split = eligible_neuron();
+        split.id = Some(NeuronId { id: vec![7; 32] });
+        sync(
+            &mut system,
+            &mut participation,
+            &mut split,
+            5_000,
+            start + 41 * DAY_MS,
+        );
+        assert_eq!(accumulated(&system, &split), 0);
+        sync(
+            &mut system,
+            &mut participation,
+            &mut parent,
+            1_000,
+            start + 42 * DAY_MS,
+        );
+        sync(
+            &mut system,
+            &mut participation,
+            &mut split,
+            6_000,
+            start + 42 * DAY_MS,
+        );
+        assert_eq!(accumulated(&system, &parent), 1_000);
+        assert_eq!(accumulated(&system, &split), 0);
+        assert_eq!(participation.forfeited_maturity, 1_000);
+
+        confirm_until(&mut participation, &split, start + 120 * DAY_MS);
+        sync(
+            &mut system,
+            &mut participation,
+            &mut split,
+            6_500,
+            start + 43 * DAY_MS,
+        );
+        assert_eq!(accumulated(&system, &split), 500);
+    }
 }

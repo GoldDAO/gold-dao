@@ -491,6 +491,37 @@ mod tests {
     }
 
     #[test]
+    fn confirming_again_in_the_window_extends_the_date() {
+        let mut participation = enforced();
+        let (end_of_q2, end_of_q3) = (
+            ms(datetime!(2027-07-01 00:00)),
+            ms(datetime!(2027-10-01 00:00)),
+        );
+        participation.confirm(&[neuron_id(1)], caller(), ms(datetime!(2027-05-10 10:00)));
+        assert_eq!(participation.expiry(&neuron_id(1)), Some(end_of_q2));
+
+        // Before the window a second confirmation changes nothing.
+        participation.confirm(&[neuron_id(1)], caller(), ms(datetime!(2027-06-10 10:00)));
+        assert_eq!(participation.expiry(&neuron_id(1)), Some(end_of_q2));
+
+        // In the last 14 days of Q2 it runs until the end of Q3.
+        let renewed_at = ms(datetime!(2027-06-20 10:00));
+        participation.confirm(&[neuron_id(1)], caller(), renewed_at);
+        assert_eq!(
+            participation.confirmations[&neuron_id(1)],
+            Confirmation {
+                confirmed_until: end_of_q3,
+                confirmed_at: renewed_at,
+                confirmed_by: caller(),
+            }
+        );
+        assert_eq!(
+            participation.reward_share_bps(&neuron_id(1), end_of_q2 + 14 * DAY_MS),
+            FULL_SHARE_BPS
+        );
+    }
+
+    #[test]
     fn reward_share_follows_the_decay() {
         let mut participation = enforced();
         let start = ms(ENFORCEMENT_START);

@@ -29,6 +29,8 @@ const END_OF_Q2_2024: u64 = 1_719_792_000_000;
 const END_OF_Q3_2024: u64 = 1_727_740_800_000;
 // 2025-01-01 00:00 UTC
 const END_OF_2024: u64 = 1_735_689_600_000;
+// 2024-07-15 00:00 UTC
+const START_IN_Q3_2024: u64 = 1_721_001_600_000;
 
 fn now_ms(pic: &PocketIc) -> u64 {
     pic.get_time().as_nanos_since_unix_epoch() / 1_000_000
@@ -88,9 +90,11 @@ fn confirm_participation_confirms_the_neurons_of_the_caller() {
         );
     }
 
-    // In Q2 2024, so the launch rule applies to confirmations made before July.
-    let start = now_ms(&test_env.pic.borrow()) + HOUR_MS;
-    assert!(start < END_OF_Q2_2024);
+    // In Q3 2024, so the launch rule makes confirmations made before October valid
+    // until the end of the year. The clock is 13 days before the end of Q2, where the
+    // 14-day window alone would give the end of Q3.
+    let start = START_IN_Q3_2024;
+    assert!(END_OF_Q2_2024 - now_ms(&test_env.pic.borrow()) < 14 * DAY_MS);
     set_enforcement_start(&test_env, start);
     let pic = test_env.pic.borrow();
 
@@ -115,7 +119,7 @@ fn confirm_participation_confirms_the_neurons_of_the_caller() {
     // until the end of the following quarter.
     let confirmed = confirm_participation(&pic, alice, rewards, &()).unwrap();
     assert_eq!(confirmed.neuron_ids, alice_neurons);
-    assert_eq!(confirmed.confirmed_until, END_OF_Q3_2024);
+    assert_eq!(confirmed.confirmed_until, END_OF_2024);
 
     // A second call within ten minutes is refused.
     let now = now_ms(&pic);
@@ -142,14 +146,14 @@ fn confirm_participation_confirms_the_neurons_of_the_caller() {
         },
     );
     assert_eq!(status.enforcement_start, Some(start));
-    assert_eq!(status.confirmation_valid_until, Some(END_OF_Q3_2024));
+    assert_eq!(status.confirmation_valid_until, Some(END_OF_2024));
     assert_eq!(
         status.neurons,
         vec![
             NeuronParticipation {
                 neuron_id: alice_neurons[0].clone(),
-                confirmed_until: Some(END_OF_Q3_2024),
-                expires_at: Some(END_OF_Q3_2024),
+                confirmed_until: Some(END_OF_2024),
+                expires_at: Some(END_OF_2024),
                 reward_share_bps: 10_000,
                 reward_eligible: true,
             },
