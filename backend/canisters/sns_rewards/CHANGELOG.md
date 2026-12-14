@@ -22,11 +22,15 @@ This release implements SNS motion 428, the quarterly confirmation of participat
 - **Confirmation of participation**: according to proposal 428, rewards need a confirmation of participation once per quarter. `confirm_participation` confirms every GOLDAO neuron on which the caller has a permission until the end of the quarter, or of the next quarter when called in the last 14 days of a quarter. Confirmations made before the end of the quarter in which enforcement starts last until the end of the following quarter. The neurons of each principal come from an index that sns_rewards fills right after an install or upgrade and keeps up to date at the daily update, so a confirmation needs no call to SNS governance and covers any number of neurons.
 - **Reward decay for unconfirmed neurons**: from `participation_enforcement_start` (upgrade argument, in milliseconds), the share of an unconfirmed neuron's maturity gain that counts towards rewards falls linearly from 100% to 0% over 28 days. The rest goes to the confirmed neurons and is not paid later. A later upgrade can move a start that is still in the future; the confirmations made so far then count as if the new start had been set from the beginning. An upgrade with a start in the past, more than a year ahead, or after the current start has passed fails.
 - **Participation status**: `get_participation_status` returns the confirmation and current reward share of a list of neurons, at most 500 per call, and the metrics show how many neurons are confirmed.
-- **Limits against cycle drain**: after a successful confirmation a caller waits 10 minutes before the next one (`RateLimited`). A `canister_inspect_message` turns away ingress messages to `confirm_participation` from the anonymous principal or with an argument over 64 bytes, and those to `get_participation_status` over 21 KB, before the canister pays for them. Other methods are accepted as before.
+- **Limits against cycle drain**: after a successful confirmation a caller waits 10 minutes before the next one (`RateLimited`). A `canister_inspect_message` turns away ingress messages to `confirm_participation` from the anonymous principal or with an argument over 64 bytes, and those to `get_participation_status` over 21 KB, before the canister pays for them.
 
 #### Changed
 
 - **Dependencies**: candid 0.10.20, from 0.10.17 in 1.1.5.
+
+#### Fixed
+
+- **Cycle drain through claims**: `claim_reward` and `claim_rewards_batch` refuse the anonymous principal and oversized arguments, in `canister_inspect_message` and again in a guard for calls from other canisters. `claim_rewards_batch` accepts at most 1,000 entries, claims a repeated neuron and token pair once, and finds the caller's neurons with one `list_neurons` call per 100 neurons (at most 500 neurons) instead of one `get_neuron` call per entry. An entry for a neuron that is not the caller's, or that does not exist, now fails with `NeuronHotKeyInvalid` instead of `NeuronDoesNotExist`.
 
 ### [1.1.5] - 2026-06-20
 
