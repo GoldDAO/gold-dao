@@ -26,6 +26,9 @@ pub const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 pub const CONFIRMATION_WINDOW_MS: u64 = 14 * DAY_MS;
 /// Time over which the counted share of the maturity gain falls from 100% to 0%.
 pub const DECAY_PERIOD_MS: u64 = 28 * DAY_MS;
+/// How far ahead an enforcement start can be set. A later one is most likely a wrong
+/// value, and the launch rule would keep confirmations made before it valid for years.
+pub const MAX_ENFORCEMENT_START_AHEAD_MS: u64 = 365 * DAY_MS;
 
 #[derive(Serialize, Deserialize, Default)]
 pub struct Participation {
@@ -49,10 +52,20 @@ pub struct Confirmation {
 pub const FULL_SHARE_BPS: u16 = 10_000;
 
 impl Participation {
-    /// Sets when unconfirmed neurons start to lose rewards. A new start in the past is
-    /// refused: it would cut the rewards of every unconfirmed neuron at once, so it is
-    /// most likely a wrong value, such as seconds instead of milliseconds. Passing the
-    /// current value again is always accepted.
+    /// Sets when unconfirmed neurons start to lose rewards. Passing the current value
+    /// again is always accepted. Refused, because each is most likely a mistake:
+    ///
+    /// - a start in the past, which would cut the rewards of every unconfirmed neuron
+    ///   at once, such as one in seconds instead of milliseconds;
+    /// - a start more than `MAX_ENFORCEMENT_START_AHEAD_MS` ahead;
+    /// - any change once the current start has passed, because neurons have been
+    ///   losing rewards under it since.
+    ///
+    /// A new start applies to the confirmations made so far as if it had been set from
+    /// the beginning: each one is valid until `confirmation_valid_until` of its latest
+    /// confirmation under the new start. That is exact, because a later confirmation
+    /// is never valid for a shorter time. So when the start is postponed, neurons that
+    /// confirmed early don't lose rewards before those that confirm later.
     pub fn set_enforcement_start(
         &mut self,
         start: TimestampMillis,
@@ -61,13 +74,32 @@ impl Participation {
         if self.enforcement_start == Some(start) {
             return Ok(());
         }
+        if let Some(current) = self.enforcement_start {
+            if current <= now {
+                return Err(format!(
+                    "participation enforcement started at {current} (now is {now}), so its \
+                     start can no longer be changed"
+                ));
+            }
+        }
         if start < now {
             return Err(format!(
                 "participation_enforcement_start {start} is in the past (now is {now}). \
                  It is in milliseconds since the Unix epoch."
             ));
         }
+        if start - now > MAX_ENFORCEMENT_START_AHEAD_MS {
+            return Err(format!(
+                "participation_enforcement_start {start} is more than a year ahead (now is \
+                 {now}). It is in milliseconds since the Unix epoch."
+            ));
+        }
+
         self.enforcement_start = Some(start);
+        for confirmation in self.confirmations.values_mut() {
+            confirmation.confirmed_until =
+                confirmation_valid_until(confirmation.confirmed_at, start);
+        }
         Ok(())
     }
 
@@ -495,5 +527,81 @@ mod tests {
             .set_enforcement_start(start - DAY_MS, start + DAY_MS)
             .is_err());
         assert_eq!(participation.enforcement_start, Some(start));
+    }
+
+    #[test]
+    fn enforcement_start_must_be_within_a_year() {
+        let mut participation = Participation::default();
+        let now = ms(datetime!(2027-01-20 10:00));
+
+        // a typo with one digit too many in the year 2027, still 13 digits
+        assert!(participation
+            .set_enforcement_start(1_903_859_200_000, now)
+            .is_err());
+        assert!(participation
+            .set_enforcement_start(now + MAX_ENFORCEMENT_START_AHEAD_MS + 1, now)
+            .is_err());
+        assert_eq!(participation.enforcement_start, None);
+
+        assert_eq!(
+            participation.set_enforcement_start(now + MAX_ENFORCEMENT_START_AHEAD_MS, now),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_start_that_has_passed_cannot_be_moved() {
+        let mut participation = enforced();
+        let start = ms(ENFORCEMENT_START);
+
+        let error = participation
+            .set_enforcement_start(start + 90 * DAY_MS, start + DAY_MS)
+            .unwrap_err();
+        assert!(error.contains("can no longer be changed"), "{error}");
+        assert!(participation
+            .set_enforcement_start(start + 90 * DAY_MS, start)
+            .is_err());
+        assert_eq!(participation.enforcement_start, Some(start));
+    }
+
+    #[test]
+    fn a_new_start_applies_to_earlier_confirmations() {
+        let mut participation = enforced();
+        // Confirmed in Q1 under the start of 1 March: valid until the end of Q2.
+        participation.confirm(&[neuron_id(1)], caller(), ms(datetime!(2027-01-20 10:00)));
+        assert_eq!(
+            participation.expiry(&neuron_id(1)),
+            Some(ms(datetime!(2027-07-01 00:00)))
+        );
+
+        // Postponed to 1 September: a confirmation before the end of Q3 is valid until
+        // the end of Q4, the earlier one as well as one made after the change.
+        participation
+            .set_enforcement_start(
+                ms(datetime!(2027-09-01 00:00)),
+                ms(datetime!(2027-02-01 00:00)),
+            )
+            .unwrap();
+        participation.confirm(&[neuron_id(2)], caller(), ms(datetime!(2027-02-10 10:00)));
+        for id in [neuron_id(1), neuron_id(2)] {
+            assert_eq!(
+                participation.confirmations[&id].confirmed_until,
+                ms(datetime!(2028-01-01 00:00))
+            );
+        }
+
+        // Brought forward to 15 March: back to the end of Q2 for both.
+        participation
+            .set_enforcement_start(
+                ms(datetime!(2027-03-15 00:00)),
+                ms(datetime!(2027-02-20 00:00)),
+            )
+            .unwrap();
+        for id in [neuron_id(1), neuron_id(2)] {
+            assert_eq!(
+                participation.confirmations[&id].confirmed_until,
+                ms(datetime!(2027-07-01 00:00))
+            );
+        }
     }
 }

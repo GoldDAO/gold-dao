@@ -27,6 +27,8 @@ const DAY_MS: u64 = 24 * HOUR_MS;
 const END_OF_Q2_2024: u64 = 1_719_792_000_000;
 // 2024-10-01 00:00 UTC
 const END_OF_Q3_2024: u64 = 1_727_740_800_000;
+// 2025-01-01 00:00 UTC
+const END_OF_2024: u64 = 1_735_689_600_000;
 
 fn now_ms(pic: &PocketIc) -> u64 {
     pic.get_time().as_nanos_since_unix_epoch() / 1_000_000
@@ -439,4 +441,22 @@ fn upgrade_from_1_1_5_keeps_the_state_and_sets_the_enforcement_start() {
         .neurons
         .iter()
         .all(|neuron| neuron.confirmed_until == Some(confirmed.confirmed_until)));
+
+    // Postponing the start to 1 September applies to the confirmations made so far:
+    // made before the end of Q3, they are now valid until the end of Q4.
+    upgrade(Some(END_OF_Q3_2024 - 30 * DAY_MS)).unwrap();
+    let status = get_participation_status(&pic, user, rewards, &StatusArgs { neuron_ids });
+    assert!(status
+        .neurons
+        .iter()
+        .all(|neuron| neuron.confirmed_until == Some(END_OF_2024)));
+
+    // A start more than a year ahead fails the upgrade.
+    let error = upgrade(Some(now_ms(&pic) + 366 * DAY_MS)).unwrap_err();
+    assert!(
+        error.reject_message.contains("more than a year ahead"),
+        "{}",
+        error.reject_message
+    );
+    assert_eq!(enforcement_start(), Some(END_OF_Q3_2024 - 30 * DAY_MS));
 }
