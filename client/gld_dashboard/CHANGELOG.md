@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
+### [unreleased]
+
+#### Added
+
+- Confirmation of participation (SNS motion 428) on the Govern page. A card above "My GOLDAO neurons" shows whether the neurons of the connected principal are confirmed, by when to confirm, or how far their rewards have fallen. Its button opens a dialog with the statement "I vote myself, or I chose the neuron I follow", and one confirmation covers all of the principal's neurons.
+- The neuron list gets a Participation column with the state of each neuron: confirmed, confirmation due, rewards falling (with the current share) or no rewards.
+- Card and column stay hidden until sns_rewards has a start date for the confirmation, so this version changes nothing before the sns_rewards upgrade that sets it.
+
 ### [2.6.2] - 2026-12-10
 
 #### Fix

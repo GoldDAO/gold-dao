@@ -8,12 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### [unreleased]
 
+This release implements SNS motion 428, the quarterly confirmation of participation, and sets when it starts.
+
+- **Start: 1 March 2027, 00:00 UTC.** The upgrade argument of this proposal sets `participation_enforcement_start = opt 1_803_859_200_000` (milliseconds since the Unix epoch). Until then every neuron earns rewards as before.
+- **What neuron owners do**: confirm once per quarter that "I vote myself, or I chose the neuron I follow", on the Govern page of app.gold-dao.org or by calling `confirm_participation`. One confirmation covers every GOLDAO neuron on which the confirming principal had a permission, for example as a hotkey, at the last daily update (09:00 UTC). New and split neurons, and neurons that get a new hotkey, can be confirmed from the next daily update on.
+- **Launch**: a confirmation made from now until 31 March 2027 is valid until 30 June 2027. After that, a confirmation is valid until the end of its quarter, or of the next quarter when made in the last 14 days of a quarter.
+- **Without a confirmation**: from the start, or from the end of the confirmed period, the share of a neuron's maturity gain that counts towards rewards falls linearly from 100% to 0% over 28 days. What a neuron loses goes to the confirmed neurons and is not paid back after a late confirmation.
+- **Neurons owned by canisters** (such as the ORIGYN neuron controller) must call `confirm_participation` from that canister.
+- **No way back after the start**: a downgrade to 1.1.5 drops all confirmations and the start, and once 1 March 2027 has passed it can't be set again as the start.
+
 #### Added
 
-- **Confirmation of participation**: according to proposal 428, rewards need a confirmation of participation once per quarter. `confirm_participation` confirms every GOLDAO neuron on which the caller has a permission until the end of the quarter, or of the next quarter when called in the last 14 days of a quarter. Confirmations made before the end of the quarter in which enforcement starts last until the end of the following quarter.
-- **Reward decay for unconfirmed neurons**: from `participation_enforcement_start` (upgrade argument, in milliseconds), the share of an unconfirmed neuron's maturity gain that counts towards rewards falls linearly from 100% to 0% over 28 days. The rest goes to the confirmed neurons and is not paid later.
+- **Confirmation of participation**: according to proposal 428, rewards need a confirmation of participation once per quarter. `confirm_participation` confirms every GOLDAO neuron on which the caller has a permission until the end of the quarter, or of the next quarter when called in the last 14 days of a quarter. Confirmations made before the end of the quarter in which enforcement starts last until the end of the following quarter. The neurons of each principal come from an index that sns_rewards fills right after an install or upgrade and keeps up to date at the daily update, so a confirmation needs no call to SNS governance and covers any number of neurons.
+- **Reward decay for unconfirmed neurons**: from `participation_enforcement_start` (upgrade argument, in milliseconds), the share of an unconfirmed neuron's maturity gain that counts towards rewards falls linearly from 100% to 0% over 28 days. The rest goes to the confirmed neurons and is not paid later. A later upgrade can move a start that is still in the future; the confirmations made so far then count as if the new start had been set from the beginning. An upgrade with a start in the past, more than a year ahead, or after the current start has passed fails.
 - **Participation status**: `get_participation_status` returns the confirmation and current reward share of a list of neurons, at most 500 per call, and the metrics show how many neurons are confirmed.
-- **Limits against cycle drain**: after a successful confirmation a caller waits 10 minutes before the next one (`RateLimited`), and one confirmation lists at most 500 neurons. A `canister_inspect_message` turns away ingress messages to `confirm_participation` from the anonymous principal or with an argument other than `()`, and oversized ones to `get_participation_status`, before the canister pays for them. Other methods are accepted as before.
+- **Limits against cycle drain**: after a successful confirmation a caller waits 10 minutes before the next one (`RateLimited`). A `canister_inspect_message` turns away ingress messages to `confirm_participation` from the anonymous principal or with an argument over 64 bytes, and those to `get_participation_status` over 21 KB, before the canister pays for them. Other methods are accepted as before.
+
+#### Changed
+
+- **Dependencies**: candid 0.10.20, from 0.10.17 in 1.1.5.
 
 ### [1.1.5] - 2026-06-20
 

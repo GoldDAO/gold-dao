@@ -39,6 +39,12 @@ export const docsNav: DocsSection[] = [
         title: 'Claim rewards',
         description:
           'Add your GOLDAO neurons to the Gold DAO app with a hotkey and claim their rewards.'
+      },
+      {
+        slug: 'confirm-participation',
+        title: 'Confirm participation',
+        description:
+          'Confirm once a quarter that you vote or chose the neuron you follow, so your neurons keep their rewards.'
       }
     ]
   },
