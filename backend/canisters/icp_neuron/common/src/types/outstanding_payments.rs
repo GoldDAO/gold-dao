@@ -13,6 +13,13 @@ impl OutstandingPaymentsList {
         self.0.get(&neuron_id).cloned()
     }
 
+    pub fn get_payment(&self, neuron_id: NnsNeuronId, account: &Account) -> Option<Payment> {
+        self.0
+            .get(&neuron_id)
+            .and_then(|list| list.list.get(account))
+            .cloned()
+    }
+
     pub fn remove_from_list(&mut self, neuron_id: NnsNeuronId) {
         self.0.remove(&neuron_id);
     }
@@ -80,6 +87,14 @@ impl PaymentsList {
     }
     pub fn has_none(&self) -> bool {
         !self.has_some()
+    }
+
+    /// The order in which the payments of a list are made. A `HashMap` has no stable iteration
+    /// order, so the accounts are sorted.
+    pub fn accounts_in_order(&self) -> Vec<Account> {
+        let mut accounts: Vec<Account> = self.list.keys().copied().collect();
+        accounts.sort();
+        accounts
     }
 
     pub fn update_status(&mut self, account: Account, status: PaymentStatus) {
@@ -210,6 +225,36 @@ mod tests {
         let list = PaymentsList::new(vec![(account1.clone(), 100), (account2.clone(), 200)]);
 
         assert_eq!(list.has_some(), true);
+    }
+
+    #[test]
+    fn test_get_payment() {
+        let mut list = OutstandingPaymentsList::default();
+        let account = dummy_account(None);
+        let _ = list.insert(1, PaymentsList::new(vec![(account, 100)]));
+
+        assert_eq!(list.get_payment(1, &account), Some(Payment::new(100)));
+        assert_eq!(list.get_payment(2, &account), None);
+        assert_eq!(
+            list.get_payment(1, &dummy_account(Some([1; 32]))),
+            None
+        );
+    }
+
+    #[test]
+    fn test_accounts_in_order_is_sorted() {
+        let accounts = vec![
+            dummy_account(Some([3; 32])),
+            dummy_account(None),
+            dummy_account(Some([1; 32])),
+            dummy_account(Some([2; 32])),
+        ];
+        let list = PaymentsList::new(accounts.iter().map(|a| (*a, 100)).collect());
+
+        let mut expected = accounts.clone();
+        expected.sort();
+        assert_eq!(list.accounts_in_order(), expected);
+        assert_eq!(list.accounts_in_order(), list.clone().accounts_in_order());
     }
 
     #[test]

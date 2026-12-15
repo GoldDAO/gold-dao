@@ -262,7 +262,16 @@ async fn disburse_neurons(mut neurons: Vec<Neuron>) {
             continue;
         }
 
-        for (&account, payment) in payments_list.list.iter() {
+        for account in payments_list.accounts_in_order() {
+            // Take each payment from the stored list, not from the copy read before the first
+            // await: its status may have changed in the meantime.
+            let Some(payment) = read_state(|s| {
+                s.data
+                    .outstanding_payments
+                    .get_payment(neuron_id, &account)
+            }) else {
+                continue;
+            };
             if payment.is_complete() {
                 continue;
             }
@@ -298,7 +307,12 @@ async fn disburse_neurons(mut neurons: Vec<Neuron>) {
         }
 
         mutate_state(|s| {
-            if payments_list.all_complete() {
+            let all_complete = s
+                .data
+                .outstanding_payments
+                .get_outstanding_payments(neuron_id)
+                .is_some_and(|list| list.all_complete());
+            if all_complete {
                 s.data.outstanding_payments.remove_from_list(neuron_id);
             }
         });
