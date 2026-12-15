@@ -69,9 +69,17 @@ if [[ $REINSTALL == "reinstall" ]]; then
     };
   }})"
 else
+  # Production upgrades set the authorized principals to Gold DAO SNS governance only,
+  # the list a production install sets. Staging upgrades leave the list as it is.
+  if [[ $NETWORK == "ic" ]]; then
+    UPGRADE_AUTHORIZED_PRINCIPALS="opt vec { principal \"tr3th-kiaaa-aaaaq-aab6q-cai\" }"
+  else
+    UPGRADE_AUTHORIZED_PRINCIPALS="null"
+  fi
   ARGUMENTS="(variant { Upgrade = record {
     version = $BUILD_VERSION;
     commit_hash = \"$COMMIT_SHA\";
+    authorized_principals = $UPGRADE_AUTHORIZED_PRINCIPALS;
   }})"
 fi
 

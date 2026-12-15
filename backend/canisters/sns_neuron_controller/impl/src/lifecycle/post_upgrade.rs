@@ -43,6 +43,15 @@ fn post_upgrade(args: Args) {
 
             bity_ic_canister_logger::init_with_logs(state.env.is_test_mode(), logs, traces);
 
+            if let Some(principals) = upgrade_args.authorized_principals {
+                info!(
+                    old = ?state.data.authorized_principals,
+                    new = ?principals,
+                    "Replacing the authorized principals"
+                );
+                state.data.authorized_principals = principals;
+            }
+
             if !state.data.managed_neurons_initialized {
                 let canister_id = state.env.canister_id();
                 state
