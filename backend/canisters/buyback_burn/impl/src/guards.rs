@@ -15,8 +15,9 @@ use std::marker::PhantomData;
 // in and out of the default account.
 const MAX_CONCURRENT: usize = 1;
 
-// Guard id for staking ICP, which is not an exchange job.
+// Guard ids for the jobs that are not exchange jobs.
 pub const STAKE_ICP_GUARD_ID: u128 = u128::MAX;
+pub const RECOVERY_GUARD_ID: u128 = u128::MAX - 1;
 
 /// Guards a block from executing twice when called by the same user and from being
 /// executed [MAX_CONCURRENT] or more times in parallel.

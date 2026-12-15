@@ -21,7 +21,7 @@ use utils::rand::generate_random_delay;
 
 // How long a pool may use the approval for a deposit. Calls to the pool time
 // out after icpswap_client::POOL_CALL_TIMEOUT_SECONDS, well within this.
-const APPROVAL_TTL: Duration = Duration::from_secs(10 * 60);
+pub(crate) const APPROVAL_TTL: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RunOutcome {
@@ -217,11 +217,15 @@ async fn swap(job: &ExchangeJob) -> RunOutcome {
         return RunOutcome::Skipped;
     }
     if has_open_swaps(job.id) {
-        info!(
-            "Job {} has swaps with funds still to recover, not swapping.",
-            job.id
-        );
-        return RunOutcome::Skipped;
+        // settle them first, under the guard this run already holds
+        crate::jobs::recover_funds::recover_job(job).await;
+        if has_open_swaps(job.id) {
+            info!(
+                "Job {} has swaps with funds still to recover, not swapping.",
+                job.id
+            );
+            return RunOutcome::Skipped;
+        }
     }
     if let Err(e) = check_pool_open(pool).await {
         info!("Job {}: {}, not swapping.", job.id, e);

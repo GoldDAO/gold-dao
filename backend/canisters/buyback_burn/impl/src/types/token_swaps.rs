@@ -6,7 +6,7 @@ use buyback_burn_api::token_swaps::{SwapFundsState, MAX_ERROR_LEN};
 use candid::CandidType;
 use ic_stable_structures::StableBTreeMap;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use tracing::error;
 use types::TimestampMillis;
 
@@ -122,10 +122,37 @@ impl TokenSwaps {
         self.swaps.clone()
     }
 
+    /// Ids of the active swaps of an exchange job whose funds are in `state`.
+    pub fn ids_in_state(&self, swap_client_id: u128, state: SwapFundsState) -> Vec<u128> {
+        let mut ids: Vec<u128> = self
+            .swaps
+            .values()
+            .filter(|swap| swap.swap_client_id == swap_client_id && swap.funds_state() == state)
+            .map(|swap| swap.swap_id)
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    /// True when an active swap of the exchange job has funds outside the
+    /// canister's accounts or still to go back to the job's source subaccount.
+    pub fn has_unsettled_swaps(&self, swap_client_id: u128) -> bool {
+        self.swaps.values().any(|swap| {
+            swap.swap_client_id == swap_client_id && swap.funds_state() != SwapFundsState::Settled
+        })
+    }
+
     pub fn get_metrics(&self) -> TokenSwapsMetrics {
+        let mut active_swaps_by_funds_state = BTreeMap::new();
+        for swap in self.swaps.values() {
+            *active_swaps_by_funds_state
+                .entry(format!("{:?}", swap.funds_state()))
+                .or_insert(0) += 1;
+        }
         TokenSwapsMetrics {
             active_swaps: self.swaps.clone(),
             active_swaps_len: self.swaps.len() as u64,
+            active_swaps_by_funds_state,
             history_len: self.history.len(),
         }
     }
@@ -135,6 +162,7 @@ impl TokenSwaps {
 pub struct TokenSwapsMetrics {
     active_swaps: HashMap<u128, TokenSwap>,
     active_swaps_len: u64,
+    active_swaps_by_funds_state: BTreeMap<String, u64>,
     history_len: u64,
 }
 
@@ -202,5 +230,40 @@ mod tests {
             other => panic!("unexpected {other:?}"),
         }
         assert!(swaps.update(id + 1, |s| s.success = Some(true)).is_none());
+    }
+
+    #[test]
+    fn swaps_are_found_and_counted_by_funds_state() {
+        let mut swaps = TokenSwaps::default();
+        for client in [1, 1, 3] {
+            let id = swaps.push_new(swap_config(client), 0).swap_id;
+            swaps.update(id, |s| {
+                s.transfer = Some(Ok(1));
+                s.notified_dex_at = Some(Err("assertion failed".to_string()));
+            });
+        }
+        let in_pool = swaps.push_new(swap_config(1), 0).swap_id;
+        swaps.update(in_pool, |s| {
+            s.approve = Some(Ok(1));
+            s.notified_dex_at = Some(Ok(()));
+        });
+        swaps.push_new(swap_config(1), 0);
+
+        assert_eq!(
+            swaps.ids_in_state(1, SwapFundsState::InPoolSubaccount),
+            vec![0, 1]
+        );
+        assert_eq!(
+            swaps.ids_in_state(3, SwapFundsState::InPoolSubaccount),
+            vec![2]
+        );
+        assert_eq!(swaps.ids_in_state(1, SwapFundsState::InPool), vec![in_pool]);
+        assert!(swaps.has_unsettled_swaps(1));
+        assert!(swaps.has_unsettled_swaps(3));
+        assert!(!swaps.has_unsettled_swaps(2));
+        let metrics = swaps.get_metrics();
+        assert_eq!(metrics.active_swaps_by_funds_state["InPoolSubaccount"], 3);
+        assert_eq!(metrics.active_swaps_by_funds_state["InPool"], 1);
+        assert_eq!(metrics.active_swaps_by_funds_state["Settled"], 1);
     }
 }

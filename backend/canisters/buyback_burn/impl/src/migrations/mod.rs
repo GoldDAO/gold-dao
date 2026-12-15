@@ -50,6 +50,7 @@ impl From<RuntimeStateV0> for RuntimeState {
                 exchange_job_guards: Default::default(),
                 token_swaps: old_state.data.token_swaps.into(),
                 stake_icp_config: Some(StakeIcpConfig::default()),
+                pool_recoveries: Default::default(),
             },
         }
     }

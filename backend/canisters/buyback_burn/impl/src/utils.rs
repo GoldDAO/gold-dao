@@ -4,6 +4,7 @@ use ic_cdk::call::Call;
 use icrc_ledger_types::icrc1::account::Account;
 use icrc_ledger_types::icrc1::account::Subaccount;
 use icrc_ledger_types::icrc1::transfer::{TransferArg, TransferError};
+use icrc_ledger_types::icrc2::allowance::{Allowance, AllowanceArgs};
 use icrc_ledger_types::icrc2::approve::{ApproveArgs, ApproveError};
 use std::time::Duration;
 use tracing::error;
@@ -32,6 +33,14 @@ pub async fn get_token_balance_u128(
     subaccount: Option<Subaccount>,
 ) -> Result<u128, String> {
     let balance = get_token_balance(ledger_id, subaccount).await?;
+    nat_to_u128(balance)
+}
+
+/// Balance of any account, e.g. the pool's subaccount for this canister.
+pub async fn get_account_balance(ledger_id: Principal, account: Account) -> Result<u128, String> {
+    let balance = icrc_ledger_canister_c2c_client::icrc1_balance_of(ledger_id, &account)
+        .await
+        .map_err(|e| format!("Failed to fetch token balance: {:?}", e))?;
     nat_to_u128(balance)
 }
 
@@ -128,6 +137,20 @@ pub async fn approve_spender(
         Ok(Err(e)) => Err(ApproveFailure::Failed(format!("icrc2_approve: {e}"))),
         Err(e) => Err(ApproveFailure::Failed(format!("icrc2_approve: {e}"))),
     }
+}
+
+/// Allowance of `spender` on the default account of this canister.
+pub async fn get_allowance(ledger_id: Principal, spender: Account) -> Result<Allowance, String> {
+    let args = AllowanceArgs {
+        account: this_canister_account(None),
+        spender,
+    };
+    Call::unbounded_wait(ledger_id, "icrc2_allowance")
+        .with_arg(&args)
+        .await
+        .map_err(|e| format!("icrc2_allowance: {e}"))?
+        .candid::<Allowance>()
+        .map_err(|e| format!("icrc2_allowance: {e}"))
 }
 
 pub async fn retry_with_attempts<F, Fut>(
