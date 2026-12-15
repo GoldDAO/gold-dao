@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 #### Changed
 
 - **Production authorized principals**: Every production deployment, upgrade or reinstall, sets the list to Gold DAO SNS governance (`tr3th`) and `wmy6h`, the list the live canister already has. A reinstall used to put the production deployment key `2we4k` on it.
+- **Staging authorized principals**: Staging and local deployments put the key that runs the deploy on the list instead of the fixed staging key `465sx`, and every staging upgrade sends it, so a new CI key replaces the old one on the next staging deploy.
 
 ### [1.0.19] - 2026-11-19
 

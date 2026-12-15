@@ -45,15 +45,17 @@ IC_AUTHORIZED_PRINCIPALS="vec {
   principal \"wmy6h-hcvng-76kf7-uj5m2-tgm3w-nmo7m-avslw-qmsrg-32yuq-uccuk-5ae\"
 }"
 
+# Staging and local: the key that runs this deploy (in CI the PEM_FILE_STAGING key). Every
+# staging upgrade sends it too, so a rotated CI key replaces the old one on the next deploy.
+if [[ $NETWORK =~ ^(local|staging)$ ]]; then
+  DEPLOYER_PRINCIPALS="vec { principal \"$(dfx identity get-principal)\" }"
+fi
+
 if [[ $REINSTALL == "reinstall" ]]; then
   if [[ $NETWORK =~ ^(local|staging)$ ]]; then
     TESTMODE=true
-    AUTHORIZED_PRINCIPALS="vec {
-      principal \"465sx-szz6o-idcax-nrjhv-hprrp-qqx5e-7mqwr-wadib-uo7ap-lofbe-dae\"
-    }"
-    WHITELIST="vec {
-      principal \"465sx-szz6o-idcax-nrjhv-hprrp-qqx5e-7mqwr-wadib-uo7ap-lofbe-dae\"
-    }"
+    AUTHORIZED_PRINCIPALS=$DEPLOYER_PRINCIPALS
+    WHITELIST=$DEPLOYER_PRINCIPALS
     GLDT_LEDGER_ID=6uad6-fqaaa-aaaam-abovq-cai
   elif [[ $NETWORK =~ ^(ic)$ ]]; then
     TESTMODE=false
@@ -81,7 +83,7 @@ else
   if [[ $NETWORK == "ic" ]]; then
     UPGRADE_AUTHORIZED_PRINCIPALS="opt $IC_AUTHORIZED_PRINCIPALS"
   else
-    UPGRADE_AUTHORIZED_PRINCIPALS="null"
+    UPGRADE_AUTHORIZED_PRINCIPALS="opt $DEPLOYER_PRINCIPALS"
   fi
   ARGUMENTS="(variant { Upgrade = record {
     version = $BUILD_VERSION;
