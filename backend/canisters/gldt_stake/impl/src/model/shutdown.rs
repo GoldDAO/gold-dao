@@ -90,7 +90,10 @@ pub struct Pool {
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum HotkeyRemoval {
-    Pending { last_error: Option<String> },
+    Pending {
+        removed: Vec<Principal>,
+        last_error: Option<String>,
+    },
     /// Principals whose permissions were taken off the canister's neurons.
     Done { removed: Vec<Principal> },
 }
@@ -110,7 +113,10 @@ impl Shutdown {
         Self {
             started_at: now,
             payouts: None,
-            hotkeys: HotkeyRemoval::Pending { last_error: None },
+            hotkeys: HotkeyRemoval::Pending {
+                removed: vec![],
+                last_error: None,
+            },
             finished_at: None,
         }
     }

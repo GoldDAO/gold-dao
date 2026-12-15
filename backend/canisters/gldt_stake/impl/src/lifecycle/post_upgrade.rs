@@ -1,5 +1,6 @@
 use crate::state::replace_icrc3;
-use crate::state::start_default_archive_job;
+use crate::model::shutdown::Shutdown;
+use bity_ic_canister_time::timestamp_millis;
 use crate::{memory::get_upgrades_memory, state::RuntimeState};
 // use crate::migrations::types::state::RuntimeStateV0;
 use bity_ic_canister_logger::LogEntry;
@@ -49,9 +50,15 @@ fn post_upgrade(args: Args) {
                 state.data.authorized_principals = principals;
             }
 
+            if state.data.shutdown.is_none() {
+                info!("Closing GLDT staking: every position will be paid out");
+                state.data.shutdown = Some(Shutdown::new(timestamp_millis()));
+            }
+
+            // The ICRC-3 archive job is not started: it holds the log across calls, and the
+            // payouts log to it after each transfer.
             init_canister(state);
             replace_icrc3(icrc3);
-            start_default_archive_job();
 
             info!(version = %upgrade_args.version, "Post-upgrade complete");
         }

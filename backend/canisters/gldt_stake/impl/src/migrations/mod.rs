@@ -64,6 +64,7 @@ impl From<RuntimeStateV0> for RuntimeState {
                 }),
                 principal_guards: old_state.data.principal_guards,
                 proposal_system: old_state.data.proposal_system,
+                shutdown: None,
             },
         }
     }
