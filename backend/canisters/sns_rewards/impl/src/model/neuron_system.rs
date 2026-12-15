@@ -47,7 +47,9 @@ impl NeuronSystem {
                 last_synced_maturity: maturity,
                 accumulated_maturity: 0,
                 rewarded_maturity: HashMap::new(),
-                last_disburse_event_considered: Some(0),
+                // Maturity that is already being disbursed when the neuron starts to be
+                // tracked (again) was earned before, so it is not a gain.
+                last_disburse_event_considered: Some(newest_disbursement_timestamp(neuron)),
             };
 
             // TODO - check age of neuron to avoid someone gaming the system by spawning neurons (check if really relevant)
@@ -60,20 +62,17 @@ impl NeuronSystem {
                     let neuron_info_entry = entry.get_mut();
                     let spawning_maturity =
                         extract_and_sum_up_new_disburse_events(neuron, neuron_info_entry);
-                    println!("spawning_maturity {spawning_maturity}");
-                    let total_maturity = maturity + spawning_maturity;
-                    println!("total_maturity {total_maturity}");
+                    let total_maturity = maturity.saturating_add(spawning_maturity);
+                    let gain = total_maturity.saturating_sub(neuron_info_entry.last_synced_maturity);
 
-                    if let Some(delta) =
-                        total_maturity.checked_sub(neuron_info_entry.last_synced_maturity)
-                    {
-                        // only add the difference if the maturity has increased
-                        if delta == 0 {
-                            return;
-                        }
+                    if gain == 0 && neuron_info_entry.last_synced_maturity == maturity {
+                        // nothing changed since the last sync
+                        return;
+                    }
+                    if gain > 0 {
                         let credited = participation.credit_maturity_gain(
                             id,
-                            delta,
+                            gain,
                             self.sync_info.last_synced_start,
                         );
                         // update accumulated maturity
@@ -82,7 +81,8 @@ impl NeuronSystem {
                             .checked_add(credited)
                             .unwrap_or(neuron_info_entry.accumulated_maturity);
                     }
-                    // update the last_synced_maturity
+                    // Always take the current maturity as the new base, also when it went
+                    // down (a disbursement), so that later gains are measured from it.
                     neuron_info_entry.last_synced_maturity = maturity;
                     updated_neuron = Some((id.clone(), neuron_info_entry.clone()));
                 }
@@ -94,6 +94,16 @@ impl NeuronSystem {
             }
         }
     }
+}
+
+/// The time of the latest maturity disbursement the neuron has in progress, 0 if none.
+fn newest_disbursement_timestamp(neuron: &Neuron) -> u64 {
+    neuron
+        .disburse_maturity_in_progress
+        .iter()
+        .map(|event| event.timestamp_of_disbursement_seconds)
+        .max()
+        .unwrap_or(0)
 }
 
 // Function to update principal-neuron mapping
@@ -127,6 +137,7 @@ mod tests {
     use crate::model::participation::{Confirmation, DAY_MS};
     use candid::Principal;
     use sns_governance_canister::types::neuron::DissolveState;
+    use sns_governance_canister::types::DisburseMaturityInProgress;
     use time::macros::datetime;
     use types::TimestampMillis;
 
@@ -177,6 +188,118 @@ mod tests {
 
     fn accumulated(system: &NeuronSystem, neuron: &Neuron) -> u64 {
         system.neuron_maturity[neuron.id.as_ref().unwrap()].accumulated_maturity
+    }
+
+    fn disbursements(events: &[(u64, u64)]) -> Vec<DisburseMaturityInProgress> {
+        events
+            .iter()
+            .map(
+                |&(amount_e8s, timestamp_of_disbursement_seconds)| DisburseMaturityInProgress {
+                    amount_e8s,
+                    timestamp_of_disbursement_seconds,
+                    account_to_disburse_to: None,
+                },
+            )
+            .collect()
+    }
+
+    fn tracked(system: &NeuronSystem, neuron: &Neuron) -> bool {
+        system
+            .neuron_maturity
+            .contains_key(neuron.id.as_ref().unwrap())
+    }
+
+    #[test]
+    fn a_disbursement_in_progress_when_tracking_starts_is_no_gain() {
+        let (mut system, mut participation) = (NeuronSystem::default(), Participation::default());
+        let mut neuron = eligible_neuron();
+        neuron.disburse_maturity_in_progress = disbursements(&[(5_000, 100)]);
+        let start = enforcement_start();
+
+        sync(&mut system, &mut participation, &mut neuron, 0, start);
+        sync(&mut system, &mut participation, &mut neuron, 0, start + DAY_MS);
+        assert_eq!(accumulated(&system, &neuron), 0);
+
+        // gains made while tracked still count
+        sync(
+            &mut system,
+            &mut participation,
+            &mut neuron,
+            1_000,
+            start + 2 * DAY_MS,
+        );
+        assert_eq!(accumulated(&system, &neuron), 1_000);
+    }
+
+    #[test]
+    fn re_entering_tracking_does_not_count_earlier_disbursements() {
+        let (mut system, mut participation) = (NeuronSystem::default(), Participation::default());
+        let mut neuron = eligible_neuron();
+        let start = enforcement_start();
+
+        sync(&mut system, &mut participation, &mut neuron, 0, start);
+        sync(&mut system, &mut participation, &mut neuron, 1_000, start + DAY_MS);
+        assert_eq!(accumulated(&system, &neuron), 1_000);
+
+        // The neuron starts dissolving and leaves the tracking, earns more maturity
+        // and starts to disburse all of it.
+        let delay = neuron.dissolve_state.clone();
+        neuron.dissolve_state = Some(DissolveState::WhenDissolvedTimestampSeconds(u64::MAX));
+        sync(&mut system, &mut participation, &mut neuron, 4_000, start + 2 * DAY_MS);
+        assert!(!tracked(&system, &neuron));
+        neuron.disburse_maturity_in_progress = disbursements(&[(4_000, 300)]);
+
+        // Back to a dissolve delay of two years: it is tracked again from scratch and
+        // the disbursement started before is no gain.
+        neuron.dissolve_state = delay;
+        sync(&mut system, &mut participation, &mut neuron, 0, start + 3 * DAY_MS);
+        sync(&mut system, &mut participation, &mut neuron, 0, start + 4 * DAY_MS);
+        assert!(tracked(&system, &neuron));
+        assert_eq!(accumulated(&system, &neuron), 0);
+
+        // maturity earned after that counts, also when part of it is disbursed at once
+        neuron.disburse_maturity_in_progress = disbursements(&[(4_000, 300), (600, 400)]);
+        sync(&mut system, &mut participation, &mut neuron, 400, start + 5 * DAY_MS);
+        assert_eq!(accumulated(&system, &neuron), 1_000);
+    }
+
+    #[test]
+    fn a_disbursement_while_tracked_is_neutral() {
+        let (mut system, mut participation) = (NeuronSystem::default(), Participation::default());
+        let mut neuron = eligible_neuron();
+        let start = enforcement_start();
+
+        sync(&mut system, &mut participation, &mut neuron, 0, start);
+        sync(&mut system, &mut participation, &mut neuron, 1_000, start + DAY_MS);
+
+        // all 1_000 go to a disbursement, the maturity is 0 now
+        neuron.disburse_maturity_in_progress = disbursements(&[(1_000, 200)]);
+        sync(&mut system, &mut participation, &mut neuron, 0, start + 2 * DAY_MS);
+        assert_eq!(accumulated(&system, &neuron), 1_000);
+        assert_eq!(
+            system.neuron_maturity[neuron.id.as_ref().unwrap()].last_synced_maturity,
+            0
+        );
+
+        // the disbursement is done, nothing changes
+        neuron.disburse_maturity_in_progress = vec![];
+        sync(&mut system, &mut participation, &mut neuron, 0, start + 9 * DAY_MS);
+        assert_eq!(accumulated(&system, &neuron), 1_000);
+    }
+
+    #[test]
+    fn a_gain_after_a_disbursement_without_gain_is_counted() {
+        let (mut system, mut participation) = (NeuronSystem::default(), Participation::default());
+        let mut neuron = eligible_neuron();
+        let start = enforcement_start();
+
+        sync(&mut system, &mut participation, &mut neuron, 0, start);
+        sync(&mut system, &mut participation, &mut neuron, 1_000, start + DAY_MS);
+        neuron.disburse_maturity_in_progress = disbursements(&[(1_000, 200)]);
+        sync(&mut system, &mut participation, &mut neuron, 0, start + 2 * DAY_MS);
+
+        sync(&mut system, &mut participation, &mut neuron, 500, start + 3 * DAY_MS);
+        assert_eq!(accumulated(&system, &neuron), 1_500);
     }
 
     #[test]
