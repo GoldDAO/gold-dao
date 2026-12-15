@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 #### Added
 
-- **Fund recovery job**: Runs one minute after an upgrade and then every six hours. Per exchange job it gets back what sits in the pool's subaccount for this canister (withdrawMistransferBalance), withdraws what the pool credited and nobody withdrew, and puts inputs back into the job's source subaccount. A pool that refuses is tried again at the next round. The metrics show what was recovered per job.
+- **Fund recovery job**: Runs one minute after an upgrade and then every six hours. Per exchange job it gets back what sits in the pool's subaccount for this canister (withdrawMistransferBalance), withdraws what the pool credited and nobody withdrew, and puts inputs back into the job's source subaccount. A pool that refuses is tried again at the next round, and a round that finds another job running tries again after five minutes, at most three times. The metrics show what was recovered per job.
 - **recover_stranded_funds**: Governance method (with recover_stranded_funds_validate) that runs a recovery round at once, for some or all exchange jobs.
 - **Slippage per job**: max_slippage_bps in the exchange job config and in update_exchange_config, 1% by default and at most 10%.
 - **MinBuyRatioE8s constraint**: A price floor with eight decimals, for pairs where a whole number ratio is too coarse (ICP to GLDT).

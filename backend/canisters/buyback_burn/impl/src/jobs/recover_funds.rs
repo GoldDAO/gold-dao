@@ -17,7 +17,7 @@ use crate::state::{mutate_state, read_state};
 use crate::types::{ExchangeJob, InFlightWithdrawal, PoolRecovery, SwapClientEnum, TokenSwap};
 use crate::utils::{
     approve_spender, get_account_balance, get_allowance, get_token_balance_u128, nat_to_u128,
-    this_canister_account, transfer_token, ApproveFailure,
+    this_canister_account, transfer_token, ApproveFailure, RETRY_DELAY,
 };
 use buyback_burn_api::token_swaps::SwapFundsState;
 use icpswap_client::{ICPSwapClient, TokenSide};
@@ -28,6 +28,7 @@ use utils::env::Environment;
 
 const RECOVERY_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const FIRST_RUN_DELAY: Duration = Duration::from_secs(60);
+const MAX_RETRIES_WHEN_BUSY: u8 = 3;
 // Time after the approval expired before a deposit with an unknown outcome
 // counts as not taken: a depositFrom still running has finished by then.
 const DEPOSIT_SETTLE_TIME: Duration = Duration::from_secs(60 * 60);
@@ -39,12 +40,25 @@ pub fn start_job() {
 
 /// Runs a recovery round for the given jobs, all jobs when None.
 pub fn run(exchange_job_ids: Option<Vec<u128>>) {
-    ic_cdk::futures::spawn(run_async(exchange_job_ids));
+    ic_cdk::futures::spawn(run_async(exchange_job_ids, MAX_RETRIES_WHEN_BUSY));
 }
 
-async fn run_async(exchange_job_ids: Option<Vec<u128>>) {
+/// A round that finds another job running tries again after RETRY_DELAY, at most
+/// `retries_left` times, so a swap that runs at the same time does not push the
+/// round back by a whole interval.
+async fn run_async(exchange_job_ids: Option<Vec<u128>>, retries_left: u8) {
     let _guard = match GuardExchangeJob::new(RECOVERY_GUARD_ID) {
         Ok(guard) => guard,
+        Err(e) if retries_left > 0 => {
+            info!(
+                "Recovery not run now ({}), trying again in {:?}",
+                e, RETRY_DELAY
+            );
+            ic_cdk_timers::set_timer(RETRY_DELAY, move || {
+                ic_cdk::futures::spawn(run_async(exchange_job_ids, retries_left - 1))
+            });
+            return;
+        }
         Err(e) => {
             info!("Recovery not run now: {}", e);
             return;
