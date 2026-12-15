@@ -8,7 +8,10 @@ use bity_ic_ledger_utils::icrc_account_to_legacy_account_id;
 use ic_ledger_types::AccountIdentifier;
 use icp_ledger_canister_c2c_client::account_balance;
 use icp_neuron_common::neurons::Neurons;
-use icp_neuron_common::outstanding_payments::{PaymentStatus, PaymentsList};
+use icp_neuron_common::outstanding_payments::{NextPayment, PaymentStatus, PaymentsList};
+use icrc_ledger_types::icrc1::account::Account;
+use nns_governance_canister::get_neuron_info;
+use nns_governance_canister::types::governance_error::ErrorType;
 use nns_governance_canister::types::{
     manage_neuron::{disburse::Amount, Command, Disburse, Spawn},
     Neuron,
@@ -16,7 +19,7 @@ use nns_governance_canister::types::{
 use nns_governance_canister::types::{AccountIdentifier as NNSAccountIdentifier, ListNeurons};
 use std::time::Duration;
 use tracing::{error, info, warn};
-use types::Milliseconds;
+use types::{CanisterId, Milliseconds, NnsNeuronId, RewardsRecipientList, TimestampMillis};
 use utils::{consts::E8S_PER_ICP, env::Environment};
 
 // Refresh daily to distribute potential rewards but add 1 minute offset to leave enough time in case a neuron is spawned
@@ -125,22 +128,27 @@ async fn run_async() {
                 };
             });
 
-            let mut neurons_updated = false;
+            // Whether a spawn or a disburse may have gone out in this run
+            let mut sent_any = false;
 
             if !neurons_to_spawn.is_empty() {
-                spawn_neurons(neurons_to_spawn).await;
-                neurons_updated = true;
+                sent_any |= spawn_neurons(neurons_to_spawn).await;
             }
 
+            let payer = NnsPayer {
+                nns_governance_canister_id,
+            };
             if !neurons_to_disburse.is_empty() {
-                disburse_neurons(neurons_to_disburse).await;
-                neurons_updated = true;
+                let neurons = disburse_to_cycle_management_accounts(neurons_to_disburse).await;
+                sent_any |= pay_out_to_reward_recipients(&payer, neuron_ids(&neurons)).await;
             }
 
             mutate_state(|s| s.data.outstanding_payments.cleanup());
 
-            if neurons_updated {
-                // Refresh the neurons again given that they've been updated (spawned neurons and disbursed neurons)
+            if sent_any {
+                // Refresh the neurons again given that they've been updated (spawned neurons and
+                // disbursed neurons), and go on with the payments: the next payment of a list is
+                // sent once the stake of its neuron shows the previous one.
                 // Add a delay of 5 minutes to give enough time for transactions to pass
                 ic_cdk_timers::set_timer(Duration::from_millis(5 * MINUTE_IN_MS), || {
                     ic_cdk::futures::spawn(run_async())
@@ -151,6 +159,13 @@ async fn run_async() {
             error!("Error fetching neuron list: {err:?}")
         }
     }
+}
+
+fn neuron_ids(neurons: &[Neuron]) -> Vec<NnsNeuronId> {
+    neurons
+        .iter()
+        .filter_map(|n| n.id.as_ref().map(|id| id.id))
+        .collect()
 }
 
 /// The maturity of a neuron is spawned once it exceeds the spawn limit. A neuron without stake
@@ -167,156 +182,279 @@ fn should_spawn(neuron: &Neuron) -> bool {
     over_spawn_limit || stakeless_leftover
 }
 
-async fn spawn_neurons(neuron_ids: Vec<u64>) {
+/// Returns whether the IC accepted a spawn.
+async fn spawn_neurons(neuron_ids: Vec<u64>) -> bool {
+    let mut accepted = false;
     for neuron_id in neuron_ids {
         info!(neuron_id, "Spawning neuron from maturity");
         match manage_nns_neuron_impl(neuron_id, Command::Spawn(Spawn::default())).await {
-            Ok(_) => info!("Successfully spawned neuron {neuron_id}."),
+            Ok(_) => {
+                info!("Sent the spawn of neuron {neuron_id}.");
+                accepted = true;
+            }
             Err(err) => warn!("Error spawning neuron {neuron_id}: {err}"),
         }
     }
+    accepted
 }
 
-async fn disburse_neurons(mut neurons: Vec<Neuron>) {
-    let rewards_recipients = read_state(|state| state.data.rewards_recipients.clone());
+/// What paying out a neuron needs from outside the canister. The job uses the NNS, the tests a
+/// mock of it.
+trait NeuronPayer {
+    /// The stake of the neuron (minus its fees) as the NNS reports it, `None` when the NNS
+    /// doesn't know the neuron.
+    async fn stake_e8s(&self, neuron_id: NnsNeuronId) -> Result<Option<u64>, String>;
 
-    let cycle_management_accounts = read_state(|state| state.data.cycle_management_account.clone());
-    if cycle_management_accounts.is_empty() {
-        warn!("No cycle management account defined, skipping disbursement to cycle management account and disbursing normally.");
-    } else {
-        for account in cycle_management_accounts {
-            if neurons.is_empty() {
-                break;
-            }
-            match fetch_cycle_management_icp_balance(account.clone()).await {
-                Ok(amount) => {
-                    if amount < Nat::from(100_000_000_000u64) {
-                        let result =
-                            disburse_to_cycle_management_account(neurons.pop(), account.clone())
-                                .await;
-                        info!("{result:?}");
-                    }
-                }
-                Err(e) => info!(e),
-            }
-        }
+    /// Sends a disburse of `amount_e8s` from the neuron to the account. `Ok` means that the IC
+    /// accepted the message, not that the NNS executed it.
+    async fn disburse(
+        &self,
+        neuron_id: NnsNeuronId,
+        account: Account,
+        amount_e8s: u64,
+    ) -> Result<(), String>;
+
+    fn now(&self) -> TimestampMillis;
+}
+
+struct NnsPayer {
+    nns_governance_canister_id: CanisterId,
+}
+
+impl NeuronPayer for NnsPayer {
+    async fn stake_e8s(&self, neuron_id: NnsNeuronId) -> Result<Option<u64>, String> {
+        let response = nns_governance_canister_c2c_client::get_neuron_info(
+            self.nns_governance_canister_id,
+            neuron_id,
+        )
+        .await
+        .map_err(|err| format!("{err:?}"))?;
+        stake_from_neuron_info(response)
     }
+
+    async fn disburse(
+        &self,
+        neuron_id: NnsNeuronId,
+        account: Account,
+        amount_e8s: u64,
+    ) -> Result<(), String> {
+        let to_account = NNSAccountIdentifier {
+            hash: icrc_account_to_legacy_account_id(account).as_ref().to_vec(),
+        };
+        manage_nns_neuron_impl(
+            neuron_id,
+            Command::Disburse(Disburse {
+                to_account: Some(to_account),
+                amount: Some(Amount { e8s: amount_e8s }),
+            }),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    fn now(&self) -> TimestampMillis {
+        read_state(|state| state.env.now())
+    }
+}
+
+fn stake_from_neuron_info(response: get_neuron_info::Response) -> Result<Option<u64>, String> {
+    match response {
+        Ok(info) => Ok(Some(info.stake_e8s)),
+        Err(err) if err.error_type == ErrorType::NotFound as i32 => Ok(None),
+        Err(err) => Err(format!(
+            "get_neuron_info failed with error type {}: {}",
+            err.error_type, err.error_message
+        )),
+    }
+}
+
+/// Pays the stake of dissolved neurons out to the reward recipients. A neuron gets its payments
+/// list the first time it is paid out, split from the stake the NNS reports for it. Returns
+/// whether a disburse may have gone out.
+async fn pay_out_to_reward_recipients<P: NeuronPayer>(
+    payer: &P,
+    neuron_ids: Vec<NnsNeuronId>,
+) -> bool {
+    let rewards_recipients = read_state(|state| state.data.rewards_recipients.clone());
     if rewards_recipients.is_empty() {
         warn!("Skipping disbursement of neurons because no reward recipients are defined.");
-        return;
+        return false;
     }
 
-    for neuron in neurons {
-        let neuron_id: u64;
-        if let Some(id) = neuron.id {
-            neuron_id = id.id;
-            info!(id.id, "Disbursing neuron.");
-        } else {
-            warn!("Empty neuron id. Cannot disburse and continuing to next one.");
-            continue;
-        }
-
-        let total_amount = neuron.cached_neuron_stake_e8s;
-
-        let mut payments_list: PaymentsList;
-        // If there are previous pending payments, take those, otherwise prepare the new list
-        // This may happen if the payment cycle is interrupted because of an upgrade and then the disburse_neurons()
-        // call would rerun on the same neuron. If a payment has already been made, some addresses could receive
-        // double payments and others receive less than they should.
-        if let Some(previous_list) = read_state(|s| {
+    let mut sent_any = false;
+    for neuron_id in neuron_ids {
+        info!(neuron_id, "Disbursing neuron.");
+        let has_list = read_state(|s| {
             s.data
                 .outstanding_payments
                 .get_outstanding_payments(neuron_id)
-        }) {
-            payments_list = previous_list;
-        } else {
-            payments_list = match rewards_recipients.split_amount_to_each_recipient(total_amount) {
-                Ok(list) => PaymentsList::new(list),
-                Err(err) => {
-                    error!(
-                        "Error splitting amount to each recipient for neuron {neuron_id}. Error: {err}"
-                    );
-                    continue;
-                }
-            };
-            // write to state to make sure its stored
-            mutate_state(|s| {
-                if let Err(previous_list) = s
-                    .data
-                    .outstanding_payments
-                    .insert(neuron_id, payments_list.clone())
-                {
-                    // This means that there was already an entry in the list for this neuron.
-                    // This should not be possible as we previously checked if outstanding payments are left.
-                    // However, to handle this gracefully, we continue with the previous list and log a warning.
-                    warn!(
-                        "Previous payment found for {neuron_id} although it was previously checked. Continuing but this should not happen."
-                    );
-                    payments_list = previous_list;
-                }
-            });
-        }
-
-        // would occur if no rewards_recipients are defined
-        if payments_list.has_none() {
+                .is_some()
+        });
+        if !has_list && !create_payments_list(payer, neuron_id, &rewards_recipients).await {
             continue;
         }
+        sent_any |= pay_out_list(payer, neuron_id).await;
+    }
+    sent_any
+}
 
-        for account in payments_list.accounts_in_order() {
-            // Take each payment from the stored list, not from the copy read before the first
-            // await: its status may have changed in the meantime.
-            let Some(payment) = read_state(|s| {
-                s.data
-                    .outstanding_payments
-                    .get_payment(neuron_id, &account)
-            }) else {
-                continue;
-            };
-            if payment.is_complete() {
-                continue;
+/// Stores the payments list of a neuron, split from its stake. Returns whether the neuron has a
+/// list now.
+async fn create_payments_list<P: NeuronPayer>(
+    payer: &P,
+    neuron_id: NnsNeuronId,
+    rewards_recipients: &RewardsRecipientList,
+) -> bool {
+    let stake_e8s = match payer.stake_e8s(neuron_id).await {
+        Ok(Some(stake_e8s)) if stake_e8s > 0 => stake_e8s,
+        Ok(_) => {
+            info!("Neuron {neuron_id} has no stake to pay out.");
+            return false;
+        }
+        Err(err) => {
+            warn!("Could not read the stake of neuron {neuron_id}, it is paid out at a later run. Error: {err}");
+            return false;
+        }
+    };
+
+    let payments_list = match rewards_recipients.split_amount_to_each_recipient(stake_e8s) {
+        Ok(list) => PaymentsList::new(list),
+        Err(err) => {
+            error!("Error splitting amount to each recipient for neuron {neuron_id}. Error: {err}");
+            return false;
+        }
+    };
+
+    if mutate_state(|s| s.data.outstanding_payments.insert(neuron_id, payments_list)).is_err() {
+        // Only one run of the job works on the lists at a time, so this should not happen.
+        warn!("A payments list for neuron {neuron_id} was stored while its stake was read. Paying out that list.");
+    }
+    true
+}
+
+/// Makes the open payments of the list of a neuron, one at a time and in the order of the list.
+/// Before each step the stake of the neuron is read, and the list is brought in line with it
+/// (see `PaymentsList::reconcile`): a payment counts as made only when the stake shows it, the
+/// next payment goes out only after that, and a payment whose disburse may still be executed is
+/// not sent again. A payment is marked as sent before its disburse goes out, so a lost answer
+/// can't lead to a second disburse. Returns whether a disburse may have gone out.
+async fn pay_out_list<P: NeuronPayer>(payer: &P, neuron_id: NnsNeuronId) -> bool {
+    let Some(payments) = read_state(|s| {
+        s.data
+            .outstanding_payments
+            .get_outstanding_payments(neuron_id)
+            .map(|list| list.list.len())
+    }) else {
+        return false;
+    };
+
+    let mut sent_any = false;
+    // Every round but the last sends a payment, so one round per payment and one more to confirm
+    // the last payment are enough.
+    for _ in 0..=payments {
+        let stake_e8s = match payer.stake_e8s(neuron_id).await {
+            Ok(stake_e8s) => stake_e8s.unwrap_or(0),
+            Err(err) => {
+                warn!("Could not read the stake of neuron {neuron_id}, its payments wait for a later run. Error: {err}");
+                break;
             }
-            let icp_ledger_account = nns_governance_canister::types::AccountIdentifier {
-                hash: icrc_account_to_legacy_account_id(account).as_ref().to_vec(),
-            };
-            match manage_nns_neuron_impl(
-                neuron_id,
-                Command::Disburse(Disburse {
-                    to_account: Some(icp_ledger_account),
-                    amount: Some(Amount {
-                        e8s: payment.get_amount(),
-                    }),
-                }),
-            )
-            .await
-            {
-                Ok(_) => {
-                    mutate_state(|s| {
-                        s.data.outstanding_payments.update_status_of_entry_in_list(
-                            neuron_id,
-                            account,
-                            PaymentStatus::Complete,
-                        )
-                    });
-                }
-                Err(err) => {
-                    error!(
-                        "Error processing disburse payment for neuron {neuron_id}. Error: {err}"
-                    );
+        };
+        let now = payer.now();
+        let next = mutate_state(|s| {
+            s.data
+                .outstanding_payments
+                .reconcile(neuron_id, stake_e8s, now)
+        });
+
+        match next {
+            None => break,
+            Some(NextPayment::Done) => {
+                mutate_state(|s| s.data.outstanding_payments.remove_from_list(neuron_id));
+                info!("All payments of neuron {neuron_id} are made.");
+                break;
+            }
+            Some(NextPayment::Wait { account }) => {
+                info!("The payment of neuron {neuron_id} to {account} was sent and the stake of the neuron doesn't show it yet.");
+                break;
+            }
+            Some(NextPayment::NoStakeLeft) => {
+                warn!("Neuron {neuron_id} has no stake left, but its payments list has open payments.");
+                break;
+            }
+            Some(NextPayment::Mismatch {
+                stake_e8s,
+                open_e8s,
+            }) => {
+                error!("The stake of neuron {neuron_id} ({stake_e8s} e8s) doesn't match its open payments ({open_e8s} e8s). Nothing is sent for it until the list is settled by hand.");
+                break;
+            }
+            Some(NextPayment::Send {
+                account,
+                amount_e8s,
+            }) => {
+                mutate_state(|s| {
+                    s.data.outstanding_payments.update_status_of_entry_in_list(
+                        neuron_id,
+                        account,
+                        PaymentStatus::Sent(now),
+                    )
+                });
+                sent_any = true;
+                match payer.disburse(neuron_id, account, amount_e8s).await {
+                    Ok(()) => {
+                        info!("Sent the payment of {amount_e8s} e8s from neuron {neuron_id} to {account}.");
+                    }
+                    Err(err) => {
+                        warn!("The payment of {amount_e8s} e8s from neuron {neuron_id} to {account} may not have gone out. The stake of the neuron shows at a later run whether it did. Error: {err}");
+                        break;
+                    }
                 }
             }
         }
-
-        mutate_state(|s| {
-            let all_complete = s
-                .data
-                .outstanding_payments
-                .get_outstanding_payments(neuron_id)
-                .is_some_and(|list| list.all_complete());
-            if all_complete {
-                s.data.outstanding_payments.remove_from_list(neuron_id);
-            }
-        });
     }
+    sent_any
+}
+
+/// Disburses a whole neuron to each cycle management account whose ICP balance is low. Only
+/// neurons without a payments list are taken: the stake of a neuron with a list must change only
+/// by the payments of its list. Returns the neurons that are left for the reward recipients.
+async fn disburse_to_cycle_management_accounts(mut neurons: Vec<Neuron>) -> Vec<Neuron> {
+    let cycle_management_accounts = read_state(|state| state.data.cycle_management_account.clone());
+    if cycle_management_accounts.is_empty() {
+        warn!("No cycle management account defined, skipping disbursement to cycle management account and disbursing normally.");
+        return neurons;
+    }
+    for account in cycle_management_accounts {
+        if last_neuron_without_payments_list(&neurons).is_none() {
+            break;
+        }
+        match fetch_cycle_management_icp_balance(account.clone()).await {
+            Ok(amount) => {
+                if amount < Nat::from(100_000_000_000u64) {
+                    let neuron = last_neuron_without_payments_list(&neurons)
+                        .map(|index| neurons.remove(index));
+                    let result =
+                        disburse_to_cycle_management_account(neuron, account.clone()).await;
+                    info!("{result:?}");
+                }
+            }
+            Err(e) => info!(e),
+        }
+    }
+    neurons
+}
+
+fn last_neuron_without_payments_list(neurons: &[Neuron]) -> Option<usize> {
+    read_state(|s| {
+        neurons.iter().rposition(|neuron| {
+            neuron.id.as_ref().is_some_and(|id| {
+                s.data
+                    .outstanding_payments
+                    .get_outstanding_payments(id.id)
+                    .is_none()
+            })
+        })
+    })
 }
 
 async fn fetch_cycle_management_icp_balance(
@@ -375,10 +513,23 @@ async fn disburse_to_cycle_management_account(
 
 #[cfg(test)]
 mod tests {
-    use super::{should_spawn, MIN_SPAWNABLE_MATURITY_E8S, SPAWN_LIMIT_ICP};
+    use super::{
+        last_neuron_without_payments_list, pay_out_list, pay_out_to_reward_recipients,
+        should_spawn, stake_from_neuron_info, NeuronPayer, MIN_SPAWNABLE_MATURITY_E8S,
+        SPAWN_LIMIT_ICP,
+    };
+    use bity_ic_canister_time::{DAY_IN_MS, MINUTE_IN_MS};
+    use candid::Principal;
+    use futures::executor::block_on;
     use ic_ledger_types::AccountIdentifier;
+    use icp_neuron_common::outstanding_payments::{
+        PaymentStatus, PaymentsList, SENT_PAYMENT_EXPIRY_MS,
+    };
+    use icrc_ledger_types::icrc1::account::Account;
     use nns_governance_canister::types::{Neuron, NeuronId};
+    use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
+    use types::{NnsNeuronId, RewardsRecipient, TimestampMillis};
     use utils::consts::E8S_PER_ICP;
 
     use crate::state::{init_state, mutate_state, read_state, RuntimeState};
@@ -485,6 +636,26 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_stake_from_the_neuron_info() {
+        fn stake(reply: &str) -> Result<Option<u64>, String> {
+            stake_from_neuron_info(candid::decode_one(&hex::decode(reply.trim()).unwrap()).unwrap())
+        }
+
+        assert_eq!(
+            stake(include_str!("testdata/get_neuron_info_dissolved.hex")),
+            Ok(Some(0))
+        );
+        assert_eq!(
+            stake(include_str!("testdata/get_neuron_info_active.hex")),
+            Ok(Some(55_607_719_091_563))
+        );
+        assert_eq!(
+            stake(include_str!("testdata/get_neuron_info_missing.hex")),
+            Ok(None)
+        );
+    }
+
+    #[test]
     fn spawns_leftover_maturity_of_neuron_without_stake() {
         assert!(should_spawn(&neuron(0, 8_888_590_316, None)));
         assert!(should_spawn(&neuron(0, MIN_SPAWNABLE_MATURITY_E8S, None)));
@@ -528,5 +699,376 @@ mod tests {
             SPAWN_LIMIT_ICP * E8S_PER_ICP + 1,
             None
         )));
+    }
+
+    const NEURON_ID: NnsNeuronId = 2_115_552_344_633_178_977;
+    const START: TimestampMillis = 1_765_800_000_000;
+
+    /// Plays the NNS for the payment tests: a disburse that is executed lowers the stake of its
+    /// neuron by its amount, and one above the stake is rejected.
+    #[derive(Default)]
+    struct MockNns {
+        stakes: RefCell<HashMap<NnsNeuronId, u64>>,
+        now: Cell<TimestampMillis>,
+        /// The answer to a disburse is an error, whether or not the disburse is executed.
+        answers_with_error: Cell<bool>,
+        /// A disburse is executed only when `execute_queued` is called.
+        executes_later: Cell<bool>,
+        /// A disburse is never executed, e.g. because its message expired.
+        never_executes: Cell<bool>,
+        stake_unavailable: Cell<bool>,
+        queued: RefCell<Vec<(NnsNeuronId, Account, u64)>>,
+        sent: RefCell<Vec<(Account, u64)>>,
+        paid: RefCell<Vec<(Account, u64)>>,
+    }
+
+    impl MockNns {
+        fn with_stake(neuron_id: NnsNeuronId, stake_e8s: u64) -> Self {
+            let nns = Self::default();
+            nns.stakes.borrow_mut().insert(neuron_id, stake_e8s);
+            nns.now.set(START);
+            nns
+        }
+
+        fn execute(&self, neuron_id: NnsNeuronId, account: Account, amount_e8s: u64) {
+            let mut stakes = self.stakes.borrow_mut();
+            let stake_e8s = stakes.get_mut(&neuron_id).expect("the neuron exists");
+            if amount_e8s <= *stake_e8s {
+                *stake_e8s -= amount_e8s;
+                self.paid.borrow_mut().push((account, amount_e8s));
+            }
+        }
+
+        fn execute_queued(&self) {
+            for (neuron_id, account, amount_e8s) in self.queued.take() {
+                self.execute(neuron_id, account, amount_e8s);
+            }
+        }
+
+        fn advance(&self, ms: TimestampMillis) {
+            self.now.set(self.now.get() + ms);
+        }
+
+        fn stake(&self, neuron_id: NnsNeuronId) -> u64 {
+            self.stakes.borrow()[&neuron_id]
+        }
+    }
+
+    impl NeuronPayer for MockNns {
+        async fn stake_e8s(&self, neuron_id: NnsNeuronId) -> Result<Option<u64>, String> {
+            if self.stake_unavailable.get() {
+                return Err("the NNS is not available".to_string());
+            }
+            Ok(self.stakes.borrow().get(&neuron_id).copied())
+        }
+
+        async fn disburse(
+            &self,
+            neuron_id: NnsNeuronId,
+            account: Account,
+            amount_e8s: u64,
+        ) -> Result<(), String> {
+            self.sent.borrow_mut().push((account, amount_e8s));
+            if self.never_executes.get() {
+            } else if self.executes_later.get() {
+                self.queued
+                    .borrow_mut()
+                    .push((neuron_id, account, amount_e8s));
+            } else {
+                self.execute(neuron_id, account, amount_e8s);
+            }
+            if self.answers_with_error.get() {
+                Err("The call was not accepted (HTTP status 503)".to_string())
+            } else {
+                Ok(())
+            }
+        }
+
+        fn now(&self) -> TimestampMillis {
+            self.now.get()
+        }
+    }
+
+    fn account(n: u8) -> Account {
+        Account {
+            owner: Principal::from_slice(&[n]),
+            subaccount: None,
+        }
+    }
+
+    /// Recipients 1, 2 and 3 with 50%, 30% and 20%. Of 100 ICP they get 50, 30 and 20 ICP, in
+    /// this order.
+    fn set_reward_recipients() {
+        let recipients = [5000, 3000, 2000]
+            .iter()
+            .enumerate()
+            .map(|(i, &reward_weight)| RewardsRecipient {
+                account: account(i as u8 + 1),
+                tag: format!("recipient {}", i + 1),
+                reward_weight,
+            })
+            .collect();
+        mutate_state(|s| s.data.rewards_recipients.set(recipients).unwrap());
+    }
+
+    fn expected_payments() -> Vec<(Account, u64)> {
+        vec![
+            (account(1), 50 * E8S_PER_ICP),
+            (account(2), 30 * E8S_PER_ICP),
+            (account(3), 20 * E8S_PER_ICP),
+        ]
+    }
+
+    fn stored_list(neuron_id: NnsNeuronId) -> Option<PaymentsList> {
+        read_state(|s| {
+            s.data
+                .outstanding_payments
+                .get_outstanding_payments(neuron_id)
+        })
+    }
+
+    fn status(neuron_id: NnsNeuronId, account: Account) -> PaymentStatus {
+        stored_list(neuron_id).unwrap().list[&account]
+            .status()
+            .clone()
+    }
+
+    fn store_list(neuron_id: NnsNeuronId, list: PaymentsList) {
+        mutate_state(|s| s.data.outstanding_payments.insert(neuron_id, list).unwrap());
+    }
+
+    #[test]
+    fn pays_out_a_dissolved_neuron_one_payment_after_the_other() {
+        init_runtime_state();
+        set_reward_recipients();
+        let nns = MockNns::with_stake(NEURON_ID, 100 * E8S_PER_ICP);
+
+        assert!(block_on(pay_out_to_reward_recipients(
+            &nns,
+            vec![NEURON_ID]
+        )));
+
+        assert_eq!(*nns.sent.borrow(), expected_payments());
+        assert_eq!(*nns.paid.borrow(), expected_payments());
+        assert_eq!(nns.stake(NEURON_ID), 0);
+        assert_eq!(stored_list(NEURON_ID), None);
+    }
+
+    #[test]
+    fn splits_the_stake_the_nns_reports() {
+        init_runtime_state();
+        set_reward_recipients();
+        // e.g. a stake that changed after the neuron was listed
+        let nns = MockNns::with_stake(NEURON_ID, 10 * E8S_PER_ICP + 7);
+        nns.executes_later.set(true);
+
+        block_on(pay_out_to_reward_recipients(&nns, vec![NEURON_ID]));
+
+        let list = stored_list(NEURON_ID).unwrap();
+        let total: u64 = list.list.values().map(|payment| payment.get_amount()).sum();
+        assert_eq!(total, 10 * E8S_PER_ICP + 7);
+        assert!(list.paid_in_order);
+    }
+
+    #[test]
+    fn waits_until_the_stake_shows_a_payment_before_sending_the_next() {
+        init_runtime_state();
+        set_reward_recipients();
+        let nns = MockNns::with_stake(NEURON_ID, 100 * E8S_PER_ICP);
+        nns.executes_later.set(true);
+
+        assert!(block_on(pay_out_to_reward_recipients(
+            &nns,
+            vec![NEURON_ID]
+        )));
+        assert_eq!(*nns.sent.borrow(), expected_payments()[..1]);
+        assert_eq!(status(NEURON_ID, account(1)), PaymentStatus::Sent(START));
+
+        // The re-run five minutes later: the disburse is not executed yet, so nothing is sent.
+        nns.advance(5 * MINUTE_IN_MS);
+        assert!(!block_on(pay_out_list(&nns, NEURON_ID)));
+        assert_eq!(nns.sent.borrow().len(), 1);
+
+        // Once the stake shows a payment, the next one goes out.
+        for sent in 2..=3 {
+            nns.execute_queued();
+            nns.advance(5 * MINUTE_IN_MS);
+            assert!(block_on(pay_out_list(&nns, NEURON_ID)));
+            assert_eq!(*nns.sent.borrow(), expected_payments()[..sent]);
+        }
+
+        nns.execute_queued();
+        nns.advance(5 * MINUTE_IN_MS);
+        assert!(!block_on(pay_out_list(&nns, NEURON_ID)));
+        assert_eq!(*nns.paid.borrow(), expected_payments());
+        assert_eq!(nns.stake(NEURON_ID), 0);
+        assert_eq!(stored_list(NEURON_ID), None);
+    }
+
+    #[test]
+    fn a_payment_that_went_out_despite_an_error_is_not_sent_again() {
+        init_runtime_state();
+        set_reward_recipients();
+        let nns = MockNns::with_stake(NEURON_ID, 100 * E8S_PER_ICP);
+        nns.answers_with_error.set(true);
+
+        // The disburse is executed, but the answer is an error. The run stops there.
+        assert!(block_on(pay_out_to_reward_recipients(
+            &nns,
+            vec![NEURON_ID]
+        )));
+        assert_eq!(*nns.sent.borrow(), expected_payments()[..1]);
+        assert_eq!(status(NEURON_ID, account(1)), PaymentStatus::Sent(START));
+
+        nns.answers_with_error.set(false);
+        nns.advance(DAY_IN_MS);
+        assert!(block_on(pay_out_list(&nns, NEURON_ID)));
+
+        assert_eq!(*nns.sent.borrow(), expected_payments());
+        assert_eq!(*nns.paid.borrow(), expected_payments());
+        assert_eq!(stored_list(NEURON_ID), None);
+    }
+
+    #[test]
+    fn a_payment_that_did_not_go_out_is_sent_again_once_its_message_expired() {
+        init_runtime_state();
+        set_reward_recipients();
+        let nns = MockNns::with_stake(NEURON_ID, 100 * E8S_PER_ICP);
+        nns.answers_with_error.set(true);
+        nns.never_executes.set(true);
+
+        block_on(pay_out_to_reward_recipients(&nns, vec![NEURON_ID]));
+        assert_eq!(*nns.sent.borrow(), expected_payments()[..1]);
+
+        nns.answers_with_error.set(false);
+        nns.never_executes.set(false);
+
+        // Until the message has surely expired, the payment may still be executed.
+        nns.advance(SENT_PAYMENT_EXPIRY_MS - 1);
+        assert!(!block_on(pay_out_list(&nns, NEURON_ID)));
+        assert_eq!(nns.sent.borrow().len(), 1);
+
+        nns.advance(1);
+        assert!(block_on(pay_out_list(&nns, NEURON_ID)));
+        assert_eq!(nns.sent.borrow()[1], expected_payments()[0]);
+        assert_eq!(*nns.paid.borrow(), expected_payments());
+        assert_eq!(stored_list(NEURON_ID), None);
+    }
+
+    #[test]
+    fn stake_added_to_a_neuron_does_not_stop_its_payments() {
+        init_runtime_state();
+        set_reward_recipients();
+        let nns = MockNns::with_stake(NEURON_ID, 100 * E8S_PER_ICP);
+        nns.executes_later.set(true);
+        block_on(pay_out_to_reward_recipients(&nns, vec![NEURON_ID]));
+
+        // Someone adds 1 ICP to the neuron while the first payment is on its way.
+        nns.execute_queued();
+        *nns.stakes.borrow_mut().get_mut(&NEURON_ID).unwrap() += E8S_PER_ICP;
+        nns.executes_later.set(false);
+        nns.advance(5 * MINUTE_IN_MS);
+
+        assert!(block_on(pay_out_list(&nns, NEURON_ID)));
+        assert_eq!(*nns.paid.borrow(), expected_payments());
+        assert_eq!(nns.stake(NEURON_ID), E8S_PER_ICP);
+        assert_eq!(stored_list(NEURON_ID), None);
+    }
+
+    #[test]
+    fn a_payment_hidden_by_added_stake_is_made_again_only_out_of_that_stake() {
+        init_runtime_state();
+        set_reward_recipients();
+        let nns = MockNns::with_stake(NEURON_ID, 100 * E8S_PER_ICP);
+        nns.executes_later.set(true);
+        block_on(pay_out_to_reward_recipients(&nns, vec![NEURON_ID]));
+
+        // The first payment is made and someone adds as much, so the stake doesn't show it.
+        nns.execute_queued();
+        *nns.stakes.borrow_mut().get_mut(&NEURON_ID).unwrap() += 50 * E8S_PER_ICP;
+        nns.executes_later.set(false);
+        nns.advance(SENT_PAYMENT_EXPIRY_MS);
+        block_on(pay_out_list(&nns, NEURON_ID));
+
+        // The first payment once more, then the others in full
+        let mut paid = nns.paid.borrow().clone();
+        assert_eq!(paid.remove(0), expected_payments()[0]);
+        assert_eq!(paid, expected_payments());
+        assert_eq!(nns.stake(NEURON_ID), 0);
+        assert_eq!(stored_list(NEURON_ID), None);
+    }
+
+    #[test]
+    fn sends_nothing_when_the_stake_does_not_match_the_list() {
+        init_runtime_state();
+        let list = PaymentsList::new(expected_payments());
+        store_list(NEURON_ID, list.clone());
+        // Neither the 100 ICP of the list nor what is left after its first payment
+        let nns = MockNns::with_stake(NEURON_ID, 90 * E8S_PER_ICP);
+
+        assert!(!block_on(pay_out_list(&nns, NEURON_ID)));
+
+        assert!(nns.sent.borrow().is_empty());
+        assert_eq!(stored_list(NEURON_ID), Some(list));
+    }
+
+    #[test]
+    fn sends_nothing_when_the_stake_cannot_be_read() {
+        init_runtime_state();
+        set_reward_recipients();
+        let nns = MockNns::with_stake(NEURON_ID, 100 * E8S_PER_ICP);
+        nns.stake_unavailable.set(true);
+
+        assert!(!block_on(pay_out_to_reward_recipients(
+            &nns,
+            vec![NEURON_ID]
+        )));
+        assert_eq!(stored_list(NEURON_ID), None);
+
+        let list = PaymentsList::new(expected_payments());
+        store_list(NEURON_ID, list.clone());
+        assert!(!block_on(pay_out_list(&nns, NEURON_ID)));
+
+        assert!(nns.sent.borrow().is_empty());
+        assert_eq!(stored_list(NEURON_ID), Some(list));
+    }
+
+    #[test]
+    fn pays_a_list_of_the_previous_version_when_none_of_its_open_payments_was_made() {
+        init_runtime_state();
+        let mut list = PaymentsList::new(expected_payments());
+        list.paid_in_order = false;
+        list.update_status(account(1), PaymentStatus::Complete);
+        store_list(NEURON_ID, list);
+        let nns = MockNns::with_stake(NEURON_ID, 50 * E8S_PER_ICP);
+
+        assert!(block_on(pay_out_list(&nns, NEURON_ID)));
+
+        assert_eq!(*nns.paid.borrow(), expected_payments()[1..]);
+        assert_eq!(stored_list(NEURON_ID), None);
+    }
+
+    #[test]
+    fn cycle_management_takes_no_neuron_with_a_payments_list() {
+        init_runtime_state();
+        let dissolved_neuron = |id| {
+            let mut neuron = neuron(100 * E8S_PER_ICP, 0, None);
+            neuron.id = Some(NeuronId { id });
+            neuron
+        };
+        let neurons = vec![
+            dissolved_neuron(1),
+            dissolved_neuron(2),
+            dissolved_neuron(3),
+        ];
+
+        assert_eq!(last_neuron_without_payments_list(&neurons), Some(2));
+
+        store_list(3, PaymentsList::new(expected_payments()));
+        assert_eq!(last_neuron_without_payments_list(&neurons), Some(1));
+
+        store_list(1, PaymentsList::new(expected_payments()));
+        store_list(2, PaymentsList::new(expected_payments()));
+        assert_eq!(last_neuron_without_payments_list(&neurons), None);
     }
 }

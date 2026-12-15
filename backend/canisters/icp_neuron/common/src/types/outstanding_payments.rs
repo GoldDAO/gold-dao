@@ -6,9 +6,10 @@ use std::collections::HashMap;
 use types::{NnsNeuronId, TimestampMillis};
 
 /// How long a sent disburse may take to show in the stake of its neuron. The signed message
-/// expires five minutes after it is prepared and can't be executed after that. A payment whose
-/// disburse was sent longer ago than this and which the stake doesn't show was not made.
-pub const SENT_PAYMENT_EXPIRY_MS: TimestampMillis = 15 * 60 * 1000;
+/// expires five minutes after it is prepared, so the IC can't take it in after that, and the NNS
+/// executes a disburse within seconds of taking it in. A payment whose disburse was sent longer
+/// ago than this and which the stake doesn't show was not made, and is sent again.
+pub const SENT_PAYMENT_EXPIRY_MS: TimestampMillis = 60 * 60 * 1000;
 
 #[derive(Default, Deserialize, Serialize, CandidType, Clone, PartialEq, Eq, Debug)]
 pub struct OutstandingPaymentsList(HashMap<NnsNeuronId, PaymentsList>);
@@ -16,13 +17,6 @@ pub struct OutstandingPaymentsList(HashMap<NnsNeuronId, PaymentsList>);
 impl OutstandingPaymentsList {
     pub fn get_outstanding_payments(&self, neuron_id: NnsNeuronId) -> Option<PaymentsList> {
         self.0.get(&neuron_id).cloned()
-    }
-
-    pub fn get_payment(&self, neuron_id: NnsNeuronId, account: &Account) -> Option<Payment> {
-        self.0
-            .get(&neuron_id)
-            .and_then(|list| list.list.get(account))
-            .cloned()
     }
 
     pub fn remove_from_list(&mut self, neuron_id: NnsNeuronId) {
@@ -65,6 +59,18 @@ impl OutstandingPaymentsList {
             Some(entry) => entry.update_status(account, status),
             None => (),
         }
+    }
+
+    /// See `PaymentsList::reconcile`. `None` when the neuron has no list.
+    pub fn reconcile(
+        &mut self,
+        neuron_id: NnsNeuronId,
+        stake_e8s: u64,
+        now: TimestampMillis,
+    ) -> Option<NextPayment> {
+        self.0
+            .get_mut(&neuron_id)
+            .map(|list| list.reconcile(stake_e8s, now))
     }
 }
 
@@ -121,10 +127,12 @@ impl PaymentsList {
     ///
     /// A partial disburse lowers the stake of a neuron by exactly its amount (the ledger fee is
     /// taken out of that amount). The payments are made one at a time in `accounts_in_order`, so
-    /// the stake equals the sum of the open payments until the first open payment is made, and
-    /// then drops by its amount. A status is never trusted on its own: a payment counts as made
-    /// only when the stake shows it, and it is sent again only when the stake shows that its
-    /// earlier disburse was not executed and can't be executed any more.
+    /// the stake covers the sum of the open payments until the first open payment is made, and
+    /// then drops by its amount. Anyone can add stake to a neuron, so the stake may be higher than
+    /// that; it only goes down through disburses. A status is never trusted on its own: a payment
+    /// counts as made only when the stake shows it, and it is sent again only when its earlier
+    /// disburse can't be executed any more and the stake still covers all open payments. So a
+    /// payment can be made twice only when stake was added after it, and only out of that stake.
     pub fn reconcile(&mut self, stake_e8s: u64, now: TimestampMillis) -> NextPayment {
         loop {
             let open = self.open_accounts();
@@ -136,25 +144,15 @@ impl PaymentsList {
                 self.update_status(first, PaymentStatus::Complete);
                 continue;
             }
-            let open_e8s = open
-                .iter()
-                .fold(0u64, |sum, account| sum.saturating_add(self.list[account].amount));
+            let open_e8s = open.iter().fold(0u64, |sum, account| {
+                sum.saturating_add(self.list[account].amount)
+            });
 
-            if !self.paid_in_order {
-                if stake_e8s == open_e8s {
-                    // None of the open payments was made, so from here on they follow the order.
-                    self.paid_in_order = true;
-                } else if stake_e8s == 0 {
-                    return NextPayment::NoStakeLeft;
-                } else {
-                    return NextPayment::Mismatch {
-                        stake_e8s,
-                        open_e8s,
-                    };
-                }
-            }
-
-            if stake_e8s == open_e8s {
+            if stake_e8s >= open_e8s {
+                // None of the open payments was made, so from here on they follow the order. Stake
+                // above the open payments was added after the list was made and stays in the
+                // neuron.
+                self.paid_in_order = true;
                 return match first_payment.status {
                     PaymentStatus::Sent(sent_at)
                         if now < sent_at.saturating_add(SENT_PAYMENT_EXPIRY_MS) =>
@@ -172,7 +170,13 @@ impl PaymentsList {
                 };
             }
 
-            if first_payment.is_sent() && stake_e8s == open_e8s - first_payment.amount {
+            // The stake dropped by the first payment (or by less, when stake was added since).
+            // Lists stored by earlier versions have no sent payments and the order of their
+            // payments is not known, so for them a drop decides nothing.
+            if self.paid_in_order
+                && first_payment.is_sent()
+                && stake_e8s >= open_e8s - first_payment.amount
+            {
                 self.update_status(first, PaymentStatus::Complete);
                 continue;
             }
@@ -356,20 +360,6 @@ mod tests {
     }
 
     #[test]
-    fn test_get_payment() {
-        let mut list = OutstandingPaymentsList::default();
-        let account = dummy_account(None);
-        let _ = list.insert(1, PaymentsList::new(vec![(account, 100)]));
-
-        assert_eq!(list.get_payment(1, &account), Some(Payment::new(100)));
-        assert_eq!(list.get_payment(2, &account), None);
-        assert_eq!(
-            list.get_payment(1, &dummy_account(Some([1; 32]))),
-            None
-        );
-    }
-
-    #[test]
     fn test_accounts_in_order_is_sorted() {
         let accounts = vec![
             dummy_account(Some([3; 32])),
@@ -412,7 +402,10 @@ mod tests {
                 amount_e8s: 300
             }
         );
-        assert!(list.list.values().all(|p| p.status == PaymentStatus::Pending));
+        assert!(list
+            .list
+            .values()
+            .all(|p| p.status == PaymentStatus::Pending));
     }
 
     #[test]
@@ -501,13 +494,45 @@ mod tests {
     }
 
     #[test]
-    fn stake_above_the_open_payments_is_a_mismatch() {
+    fn stake_added_to_the_neuron_does_not_stop_the_payments() {
         let mut list = ordered_list(&[300, 100, 600]);
         assert_eq!(
             list.reconcile(1_001, NOW),
-            NextPayment::Mismatch {
-                stake_e8s: 1_001,
-                open_e8s: 1_000
+            NextPayment::Send {
+                account: account(1),
+                amount_e8s: 300
+            }
+        );
+        list.update_status(account(1), PaymentStatus::Sent(NOW));
+
+        // 300 paid out, 50 added
+        assert_eq!(
+            list.reconcile(1_001 - 300 + 50, NOW + 1),
+            NextPayment::Send {
+                account: account(2),
+                amount_e8s: 100
+            }
+        );
+        assert_eq!(list.list[&account(1)].status, PaymentStatus::Complete);
+    }
+
+    #[test]
+    fn payment_hidden_by_added_stake_is_sent_again_out_of_that_stake() {
+        let mut list = ordered_list(&[300, 100, 600]);
+        list.update_status(account(1), PaymentStatus::Sent(NOW));
+
+        // 300 paid out and 300 added: the stake covers all open payments again.
+        assert_eq!(
+            list.reconcile(1_000, NOW + 1),
+            NextPayment::Wait {
+                account: account(1)
+            }
+        );
+        assert_eq!(
+            list.reconcile(1_000, NOW + SENT_PAYMENT_EXPIRY_MS),
+            NextPayment::Send {
+                account: account(1),
+                amount_e8s: 300
             }
         );
     }
