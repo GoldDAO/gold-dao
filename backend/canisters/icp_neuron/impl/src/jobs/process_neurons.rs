@@ -461,6 +461,29 @@ mod tests {
         assert!(super::RunGuard::new().is_some());
     }
 
+    /// Replies of the NNS governance canister to `get_neuron_info`, as `dfx canister call --query
+    /// --output raw` printed them on 2026-12-15: neuron 13989127570425086474 (dissolved, no stake
+    /// left), neuron 7446549063176501841 and neuron 123456789, which doesn't exist.
+    #[test]
+    fn decodes_get_neuron_info_replies_of_the_nns() {
+        fn decode(reply: &str) -> nns_governance_canister::get_neuron_info::Response {
+            candid::decode_one(&hex::decode(reply.trim()).unwrap()).unwrap()
+        }
+
+        let dissolved = decode(include_str!("testdata/get_neuron_info_dissolved.hex")).unwrap();
+        assert_eq!(dissolved.stake_e8s, 0);
+        assert_eq!(dissolved.state, 3);
+
+        let active = decode(include_str!("testdata/get_neuron_info_active.hex")).unwrap();
+        assert_eq!(active.stake_e8s, 55_607_719_091_563);
+
+        let missing = decode(include_str!("testdata/get_neuron_info_missing.hex")).unwrap_err();
+        assert_eq!(
+            missing.error_type,
+            nns_governance_canister::types::governance_error::ErrorType::NotFound as i32
+        );
+    }
+
     #[test]
     fn spawns_leftover_maturity_of_neuron_without_stake() {
         assert!(should_spawn(&neuron(0, 8_888_590_316, None)));
