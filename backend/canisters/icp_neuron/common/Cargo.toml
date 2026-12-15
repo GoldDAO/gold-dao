@@ -19,3 +19,6 @@ serde = { workspace = true }
 serde_with = { workspace = true }
 types = { path = "../../../libraries/types" }
 utils = { path = "../../../libraries/utils" }
+
+[dev-dependencies]
+bity-ic-serializer = { workspace = true }
