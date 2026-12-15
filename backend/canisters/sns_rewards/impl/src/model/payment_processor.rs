@@ -1,7 +1,8 @@
+use candid::Principal;
 use ic_stable_structures::{Memory, StableBTreeMap, Storable};
 use serde::{Deserialize, Serialize};
 use sns_governance_canister::types::NeuronId;
-use sns_rewards_api_canister::payment_round::{PaymentRound, PaymentStatus};
+use sns_rewards_api_canister::payment_round::{MaturityDelta, PaymentRound, PaymentStatus};
 use std::collections::BTreeMap;
 use tracing::debug;
 use types::TokenSymbol;
@@ -20,6 +21,19 @@ pub struct PaymentProcessor {
     pub round_history: StableBTreeMap<(TokenSymbol, u16), PaymentRound, VM>,
     /// Holds active PaymentRounds that are being processed
     pub active_rounds: BTreeMap<TokenSymbol, PaymentRound>,
+    /// Closed rounds whose subaccount may still hold tokens that go back to the
+    /// reward pool.
+    #[serde(default)]
+    pub funds_to_return: Vec<RoundFunds>,
+}
+
+/// The subaccount of a closed round. What is left in it (payments that failed, the
+/// fees set aside for them, rounding rest) goes back to the reward pool.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RoundFunds {
+    pub token: TokenSymbol,
+    pub ledger_id: Principal,
+    pub round_id: u16,
 }
 
 fn init_map() -> StableBTreeMap<(TokenSymbol, u16), PaymentRound, VM> {
@@ -46,6 +60,7 @@ impl Default for PaymentProcessor {
         Self {
             round_history: init_map(),
             active_rounds: BTreeMap::new(),
+            funds_to_return: Vec::new(),
         }
     }
 }
@@ -58,6 +73,58 @@ impl PaymentProcessor {
 
     pub fn add_active_payment_round(&mut self, round: PaymentRound) {
         self.active_rounds.insert(round.token, round);
+    }
+
+    pub fn has_active_round(&self, token: &TokenSymbol) -> bool {
+        self.active_rounds.contains_key(token)
+    }
+
+    /// Sets the payment of `neuron_id` in the active round of `token` to completed.
+    /// Returns its maturity delta only if it was not completed before, so the caller
+    /// counts every payment once.
+    pub fn complete_payment(
+        &mut self,
+        token: &TokenSymbol,
+        neuron_id: &NeuronId,
+    ) -> Option<MaturityDelta> {
+        let payment = self
+            .active_rounds
+            .get_mut(token)?
+            .payments
+            .get_mut(neuron_id)?;
+        if payment.1 == PaymentStatus::Completed {
+            return None;
+        }
+        payment.1 = PaymentStatus::Completed;
+        Some(payment.2)
+    }
+
+    /// Moves every active round to the history, paid in full or not, with the status
+    /// of each payment, and keeps its subaccount for the return of what is left in it.
+    pub fn close_active_rounds(&mut self) -> Vec<PaymentRound> {
+        let rounds: Vec<PaymentRound> = std::mem::take(&mut self.active_rounds)
+            .into_values()
+            .collect();
+        for round in &rounds {
+            self.funds_to_return.push(RoundFunds {
+                token: round.token,
+                ledger_id: round.ledger_id,
+                round_id: round.id,
+            });
+            self.add_to_history(round.clone());
+        }
+        rounds
+    }
+
+    /// Whether `funds` belongs to a round that is active again under the same id.
+    pub fn pays_from(&self, funds: &RoundFunds) -> bool {
+        self.active_rounds
+            .get(&funds.token)
+            .is_some_and(|round| round.id == funds.round_id)
+    }
+
+    pub fn funds_returned(&mut self, funds: &RoundFunds) {
+        self.funds_to_return.retain(|entry| entry != funds);
     }
 
     pub fn get_active_rounds(&self) -> Vec<PaymentRound> {
