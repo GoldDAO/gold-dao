@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 #### Changed
 
+- **Staging authorized principals**: Staging and local installs put the key that runs the deploy on the list instead of the fixed staging key `465sx`.
 - **Price floor of a swap**: amountOutMinimum is the highest of the floor set by the job's price constraints, the quote less the job's slippage and min_amount. A job without a price constraint (MinBuyRatio, MinBuyRatioE8s or MaxSellRatio) does not swap.
 - **Deposits**: A swap approves the pool for the deposit (ICRC-2, expiring after 10 minutes) and calls depositFrom, instead of transferring the input into the pool's subaccount. A deposit that fails leaves the input in the canister's own accounts, and an input that was not swapped goes back to the job's source subaccount.
 - **Pool checks**: A job swaps only when its pool is in Normal mode and available, and when none of its earlier swaps has funds still to recover.
