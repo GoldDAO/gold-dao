@@ -16,6 +16,13 @@ use std::time::Duration;
 use types::CanisterId;
 use types::TokenSymbol;
 
+// The job sells from this subaccount, like the GLDT job on mainnet.
+pub const GLDT_JOB_SOURCE_SUBACCOUNT: [u8; 32] = {
+    let mut subaccount = [0; 32];
+    subaccount[31] = 1;
+    subaccount
+};
+
 #[derive(CandidType, Deserialize, Debug)]
 pub struct RegisterDappCanisterRequest {
     pub canister_id: Option<Principal>,
@@ -83,10 +90,10 @@ impl TestEnvBuilder {
                     zero_for_one: true,
                 }),
                 rate_per_interval: 714_286,
-                job_interval_ms: 0,
-                source_subaccount: None,
-                min_amount: Tokens::from_e8s(0),
-                max_amount: Some(Tokens::from_e8s(0)),
+                job_interval_ms: 6 * HOUR_IN_MS,
+                source_subaccount: Some(GLDT_JOB_SOURCE_SUBACCOUNT),
+                min_amount: Tokens::from_e8s(10_000_000),
+                max_amount: None,
                 destination_account: None,
                 constraints: vec![
                     buyback_burn_api::swap_constraint::SwapConstraint::MaxSellRatio(500),
@@ -94,7 +101,7 @@ impl TestEnvBuilder {
                 ],
                 post_transfer_action: None,
                 max_slippage_bps: None,
-                own_timer: None,
+                own_timer: Some(true),
             }],
             icp_swap_canister_id: Principal::from_text("7eikv-2iaaa-aaaag-qdgwa-cai").unwrap(),
             commit_hash: "".to_string(),
