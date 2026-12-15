@@ -42,7 +42,37 @@ pub fn run() {
     ic_cdk::futures::spawn(run_async());
 }
 
+/// Only one run of the job may be in progress at a time. The daily timer, the re-run five minutes
+/// after an update and the manual trigger all go through `run_async`, and two overlapping runs
+/// would work on the same neurons and payment lists. The guard clears the flag when it is
+/// dropped, which also happens when a callback traps.
+struct RunGuard;
+
+impl RunGuard {
+    fn new() -> Option<RunGuard> {
+        mutate_state(|state| {
+            if state.data.process_neurons_running {
+                None
+            } else {
+                state.data.process_neurons_running = true;
+                Some(RunGuard)
+            }
+        })
+    }
+}
+
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        mutate_state(|state| state.data.process_neurons_running = false);
+    }
+}
+
 async fn run_async() {
+    let Some(_guard) = RunGuard::new() else {
+        info!("The neuron processing job is already running. Skipping this run.");
+        return;
+    };
+
     let nns_governance_canister_id = read_state(|state| state.data.nns_governance_canister_id);
 
     match nns_governance_canister_c2c_client::list_neurons(
@@ -402,6 +432,19 @@ mod tests {
             deciding_voting_power: None,
             visibility: None,
         }
+    }
+
+    #[test]
+    fn only_one_run_at_a_time() {
+        init_runtime_state();
+
+        let guard = super::RunGuard::new().expect("the first run gets the guard");
+        assert!(read_state(|s| s.data.process_neurons_running));
+        assert!(super::RunGuard::new().is_none());
+
+        drop(guard);
+        assert!(!read_state(|s| s.data.process_neurons_running));
+        assert!(super::RunGuard::new().is_some());
     }
 
     #[test]
