@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
+### [unreleased]
+
+### Changed
+
+- Docs, Claim rewards: a note to add only principals you trust to a neuron, since every principal added to a neuron can claim its rewards and the rewards go to the principal that claims them.
+
 ### [2.1.3] - 2026-12-08
 
 ### Added
