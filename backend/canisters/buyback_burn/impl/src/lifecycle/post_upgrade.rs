@@ -27,6 +27,7 @@ fn post_upgrade(args: Args) {
             // their source subaccount, stay active for the recovery job.
             let archived = state.data.token_swaps.archive_settled_swaps();
             info!("Archived {archived} settled swaps");
+            state.data.exchange_jobs.pin_schedules();
 
             // NOTE: uncomment these lines if you want to do an upgrade with migration
             // let (runtime_state_v0, logs, traces): (RuntimeStateV0, Vec<LogEntry>, Vec<LogEntry>) =

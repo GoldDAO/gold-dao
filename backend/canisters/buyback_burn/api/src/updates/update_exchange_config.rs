@@ -1,4 +1,4 @@
-use crate::exchange_job_config::validate_constraints;
+use crate::exchange_job_config::{validate_constraints, validate_max_slippage_bps};
 use crate::swap_constraint::SwapConstraint;
 use candid::CandidType;
 use ic_ledger_types::Tokens;
@@ -16,6 +16,8 @@ pub struct Args {
     pub max_amount: Option<Option<Tokens>>,
     pub destination_account: Option<Option<Account>>,
     pub constraints: Option<Vec<SwapConstraint>>,
+    #[serde(default)]
+    pub max_slippage_bps: Option<u32>,
 }
 
 impl Args {
@@ -41,6 +43,8 @@ impl Args {
         if let Some(constraints) = &self.constraints {
             validate_constraints(constraints)?;
         }
+
+        validate_max_slippage_bps(self.max_slippage_bps)?;
 
         Ok(())
     }

@@ -1,6 +1,6 @@
 use crate::post_transfer_action::PostTransferAction;
 use crate::swap_config::ExchangeConfig;
-use crate::swap_constraint::SwapConstraint;
+use crate::swap_constraint::{SwapConstraint, MAX_SLIPPAGE_BPS};
 use candid::CandidType;
 use ic_ledger_types::Tokens;
 use icrc_ledger_types::icrc1::account::Account;
@@ -22,6 +22,15 @@ pub struct ExchangeJobConfig {
     pub destination_account: Option<Account>,
     pub constraints: Vec<SwapConstraint>,
     pub post_transfer_action: Option<PostTransferAction>,
+    // Highest slippage between the quote and the swap, in basis points.
+    // Defaults to DEFAULT_MAX_SLIPPAGE_BPS.
+    #[serde(default)]
+    pub max_slippage_bps: Option<u32>,
+    // Whether the job runs on its own timer (true) or in the single timer that
+    // tries the other jobs by priority and stakes ICP when none of them swaps
+    // (false). Defaults to true for a job without constraints.
+    #[serde(default)]
+    pub own_timer: Option<bool>,
 }
 
 impl ExchangeJobConfig {
@@ -45,12 +54,36 @@ impl ExchangeJobConfig {
         }
 
         validate_constraints(&self.constraints)?;
+        validate_max_slippage_bps(self.max_slippage_bps)?;
 
         Ok(())
     }
 }
 
+pub fn validate_max_slippage_bps(max_slippage_bps: Option<u32>) -> Result<(), String> {
+    match max_slippage_bps {
+        Some(bps) if bps > MAX_SLIPPAGE_BPS => Err(format!(
+            "max_slippage_bps must be at most {MAX_SLIPPAGE_BPS}"
+        )),
+        _ => Ok(()),
+    }
+}
+
 pub fn validate_constraints(constraints: &[SwapConstraint]) -> Result<(), String> {
+    for constraint in constraints {
+        let ratio = match constraint {
+            SwapConstraint::MaxSellRatio(n)
+            | SwapConstraint::MinSellRatio(n)
+            | SwapConstraint::MaxBuyRatio(n)
+            | SwapConstraint::MinBuyRatio(n)
+            | SwapConstraint::MinBuyRatioE8s(n) => *n,
+        };
+        if ratio == 0 {
+            return Err(format!(
+                "Constraint ratio must be greater than 0: {constraint:?}"
+            ));
+        }
+    }
     for i in 0..constraints.len() {
         for j in (i + 1)..constraints.len() {
             // NOTE: allows to compare only types without its content
@@ -65,7 +98,7 @@ pub fn validate_constraints(constraints: &[SwapConstraint]) -> Result<(), String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::swap_constraint::SwapConstraint;
+    use crate::swap_constraint::{SwapConstraint, MAX_SLIPPAGE_BPS};
 
     #[test]
     fn no_duplicate_constraints_passes() {
@@ -97,5 +130,18 @@ mod tests {
     #[test]
     fn empty_constraints_passes() {
         assert!(validate_constraints(&vec![]).is_ok());
+    }
+
+    #[test]
+    fn zero_ratio_fails() {
+        assert!(validate_constraints(&[SwapConstraint::MinBuyRatioE8s(0)]).is_err());
+        assert!(validate_constraints(&[SwapConstraint::MaxSellRatio(0)]).is_err());
+    }
+
+    #[test]
+    fn slippage_above_the_maximum_fails() {
+        assert!(validate_max_slippage_bps(None).is_ok());
+        assert!(validate_max_slippage_bps(Some(MAX_SLIPPAGE_BPS)).is_ok());
+        assert!(validate_max_slippage_bps(Some(MAX_SLIPPAGE_BPS + 1)).is_err());
     }
 }

@@ -93,6 +93,8 @@ impl TestEnvBuilder {
                     buyback_burn_api::swap_constraint::SwapConstraint::MinSellRatio(100),
                 ],
                 post_transfer_action: None,
+                max_slippage_bps: None,
+                own_timer: None,
             }],
             icp_swap_canister_id: Principal::from_text("7eikv-2iaaa-aaaag-qdgwa-cai").unwrap(),
             commit_hash: "".to_string(),

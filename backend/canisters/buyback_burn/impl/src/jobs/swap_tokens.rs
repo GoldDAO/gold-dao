@@ -6,6 +6,7 @@ use crate::utils::run_now_then_interval_with_args;
 use crate::utils::{get_token_balance, retry_with_attempts, RETRY_DELAY};
 use bity_ic_canister_time::NANOS_PER_MILLISECOND;
 use bity_ic_canister_tracing_macros::trace;
+use buyback_burn_api::swap_constraint::{min_amount_out, min_buy_amount};
 use candid::Nat;
 use icrc_ledger_types::icrc1::transfer::TransferArg;
 use std::time::Duration;
@@ -24,13 +25,13 @@ pub fn start_job() {
             .exchange_jobs
             .exchange_jobs
             .values()
-            .filter(|j| j.constraints.is_empty())
+            .filter(|j| j.has_own_timer())
             .cloned()
             .collect();
         jobs
     });
 
-    // Step 1: start one independent timer per unconstrained job (GLDT)
+    // Step 1: start one independent timer per job with its own timer (GLDT)
     for job in unconstrained_jobs {
         let job_id = job.id;
         info!(
@@ -87,7 +88,7 @@ async fn run_constrained_jobs_then_stake_icp() {
                     .exchange_jobs
                     .exchange_jobs
                     .values()
-                    .filter(|j| !j.constraints.is_empty())
+                    .filter(|j| !j.has_own_timer())
                     .cloned()
                     .collect()
             });
@@ -272,6 +273,15 @@ pub(crate) async fn create_token_swap_if_possible(
             }
         };
 
+    // Without a floor under the price the pool could fill the swap at any price.
+    if min_buy_amount(&exchange_job.constraints, 1).is_none() {
+        error!(
+            "Job {} has no price constraint (MinBuyRatio, MinBuyRatioE8s or MaxSellRatio), not swapping.",
+            exchange_job.id
+        );
+        return None;
+    }
+
     let args = exchange_job.exchange.get_config();
     let swap_client = exchange_job.exchange.clone();
     let input_token_info = args.input_token.get_prod_token_info();
@@ -305,16 +315,26 @@ pub(crate) async fn create_token_swap_if_possible(
     );
 
     let quote = get_swap_quote(&swap_client, amount_to_dex, input_token_info.fee).await;
+    // the deposit credits amount_to_dex less the fee, that is what gets swapped
+    let amount_in = amount_to_dex.saturating_sub(input_token_info.fee as u128);
 
     for constraint in &exchange_job.constraints {
-        if !constraint.check_quote(amount_to_dex, quote) {
+        if !constraint.check_quote(amount_in, quote) {
             info!(
                 "Swap rejected by constraint {:?}: sell={}, buy={}",
-                constraint, amount_to_dex, quote
+                constraint, amount_in, quote
             );
             return None;
         }
     }
+
+    let min_output_amount = min_amount_out(
+        &exchange_job.constraints,
+        exchange_job.max_slippage_bps(),
+        exchange_job.min_amount.e8s() as u128,
+        amount_in,
+        quote,
+    )?;
 
     let min_required = (exchange_job.min_amount.e8s() as u128) + (output_token_info.fee as u128);
 
@@ -338,7 +358,12 @@ pub(crate) async fn create_token_swap_if_possible(
         });
         let swap_id = token_swap.swap_id;
         let future = retry_with_attempts(MAX_ATTEMPTS, RETRY_DELAY, move || {
-            process_token_swap(exchange_job.clone(), token_swap.clone(), amount_to_dex)
+            process_token_swap(
+                exchange_job.clone(),
+                token_swap.clone(),
+                amount_to_dex,
+                min_output_amount,
+            )
         });
         Some((future, swap_id))
     } else {
@@ -385,12 +410,12 @@ pub(crate) async fn process_token_swap(
     exchange_job: ExchangeJob,
     mut token_swap: TokenSwap,
     amount_to_dex: u128,
+    min_output_amount: u128,
 ) -> Result<(), String> {
     let swap_client = exchange_job.exchange.clone();
     let swap_config = swap_client.get_config();
     let input_token_info = swap_config.input_token.get_prod_token_info();
     let output_token_info = swap_config.output_token.get_prod_token_info();
-    let min_output_amount = exchange_job.min_amount.e8s() as u128;
 
     // Get the deposit account
     let account = if let Some(a) = extract_result(&token_swap.deposit_account) {
