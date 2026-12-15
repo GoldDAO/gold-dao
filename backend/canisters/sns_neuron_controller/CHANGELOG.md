@@ -8,6 +8,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### [unreleased]
 
+#### Added
+
+- **Managed neurons**: The canister keeps the IDs of the OGY and WTN neurons it manages, and the jobs fetch, claim and disburse those neurons only, with one `get_neuron` call each. `stake_sns_neuron` adds the neuron it creates, and the new `update_managed_neurons` method (with `update_managed_neurons_validate` for a generic function proposal) adds and removes IDs. The upgrade to this version takes the IDs from the neurons the canister claimed itself, today one OGY and one WTN neuron. The metrics show the managed IDs.
+- **Authorized principals on upgrade**: The upgrade argument takes an optional `authorized_principals` list. When given, it replaces the principals that may call the governance methods (`manage_sns_neuron`, `stake_sns_neuron`, `update_managed_neurons` and the other methods behind the same guard). Left out, the list stays as it is, so earlier upgrade arguments keep working. Production upgrades from the deploy script send Gold DAO SNS governance (tr3th) alone.
+- **Ingress inspection**: `canister_inspect_message` turns away ingress calls to the governance methods from callers that are not authorized principals, so the canister does not pay for messages that can only fail. The guards of the methods stay.
+
+#### Fixed
+
+- **Neuron fetching**: The jobs no longer page through `list_neurons(of_principal)`, which returns at most 100 neurons per principal.
+- **Failed neuron commands**: `manage_sns_neuron` fails (traps) when SNS governance refuses the command, so the proposal that ran it fails too; it answered `Success` before. `stake_sns_neuron` stops when the ledger refuses the transfer.
+- **Config kept**: The jobs write back only the neurons they fetched instead of their whole manager, so a config or managed neuron change made while a job runs stays. The upgrade no longer resets the OGY rewards threshold to 100'000 OGY.
+- **Reward distribution**: `distribute_rewards` no longer traps when the ledger fee call fails or the balance does not cover the fee.
+
+#### Changed
+
+- **Candid interface**: `can.did` extracted again from the canister wasm. It now also lists `update_ogy_config`, `update_wtn_config` and `icrc10_supported_standards`, which were missing.
+
 ### [1.0.10] - 2025-12-02
 
 #### Modified
