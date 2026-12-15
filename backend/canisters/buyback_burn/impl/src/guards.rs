@@ -11,8 +11,12 @@ pub fn caller_is_governance_principal() -> Result<(), String> {
 use crate::state::mutate_state;
 use std::marker::PhantomData;
 
-// TODO: think on the limit, how much NFTs are issued now? + how much can be issued in the future?
+// One job at a time: swaps, the recovery job and staking ICP all move funds
+// in and out of the default account.
 const MAX_CONCURRENT: usize = 1;
+
+// Guard id for staking ICP, which is not an exchange job.
+pub const STAKE_ICP_GUARD_ID: u128 = u128::MAX;
 
 /// Guards a block from executing twice when called by the same user and from being
 /// executed [MAX_CONCURRENT] or more times in parallel.

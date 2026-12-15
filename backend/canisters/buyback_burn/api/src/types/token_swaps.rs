@@ -30,10 +30,9 @@ pub struct TokenSwap {
     // Block index of the ICRC-2 approval that lets the pool pull the deposit.
     #[serde(default)]
     pub approve: SwapSubtask<u64>,
-    // Block index of the transfer that put an unused input back into the job's
-    // source subaccount.
+    // Amount of an unused input put back into the job's source subaccount.
     #[serde(default)]
-    pub returned_to_source: SwapSubtask<u64>,
+    pub returned_to_source: SwapSubtask<u128>,
     // When the recovery job got the funds of this swap back from the pool.
     #[serde(default)]
     pub recovered_at: SwapSubtask<TimestampMillis>,
@@ -80,6 +79,9 @@ pub enum SwapFundsState {
     /// The input was moved to the default account for this swap and neither
     /// deposited nor returned to the job's source subaccount.
     InDefaultAccount,
+    /// The pool was allowed to pull the deposit and it is not known whether it
+    /// did. The allowance and the pool's balances tell.
+    DepositUnknown,
 }
 
 impl TokenSwap {
@@ -116,6 +118,9 @@ impl TokenSwap {
                 (true, false) => SwapFundsState::InPool,
                 (true, true) => SwapFundsState::Settled,
             };
+        }
+        if is_ok(&self.approve) && self.notified_dex_at.is_none() {
+            return SwapFundsState::DepositUnknown;
         }
         if deposited && !withdrawn {
             return SwapFundsState::InPool;
@@ -360,6 +365,20 @@ mod tests {
         s.approve = Some(Ok(1));
         s.notified_dex_at = Some(Ok(()));
         assert_eq!(s.funds_state(), SwapFundsState::InPool);
+    }
+
+    #[test]
+    fn approval_without_a_known_deposit_outcome_is_unknown() {
+        let mut s = swap();
+        s.funding_transfer = Some(Ok(1));
+        s.approve = Some(Ok(2));
+        assert_eq!(s.funds_state(), SwapFundsState::DepositUnknown);
+        s.recovered_at = Some(Err("depositFrom timed out, revoke failed".to_string()));
+        assert_eq!(s.funds_state(), SwapFundsState::DepositUnknown);
+        s.notified_dex_at = Some(Err("not deposited".to_string()));
+        assert_eq!(s.funds_state(), SwapFundsState::InDefaultAccount);
+        s.returned_to_source = Some(Ok(99_970_000));
+        assert_eq!(s.funds_state(), SwapFundsState::Settled);
     }
 
     #[test]

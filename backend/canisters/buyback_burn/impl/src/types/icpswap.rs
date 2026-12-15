@@ -1,14 +1,8 @@
 use super::swap_client::SwapClient;
 use crate::types::*;
-use anyhow::Result;
-use async_trait::async_trait;
 use icpswap_client::ICPSwapClient;
-use icrc_ledger_types::icrc1::account::Account;
 use types::CanisterId;
 
-#[async_trait]
-// TODO: when async traits would be stable, rewrite without async_trait usage:
-// https://blog.rust-lang.org/2023/12/21/async-fn-rpit-in-traits.html
 impl SwapClient for ICPSwapClient {
     fn get_swap_client_id(&self) -> u128 {
         self.client_id()
@@ -32,25 +26,5 @@ impl SwapClient for ICPSwapClient {
 
     fn clone_box(&self) -> Box<dyn SwapClient> {
         Box::new(self.clone())
-    }
-
-    async fn get_quote(&self, amount: u128, min_amount_out: u128) -> Result<Result<u128, String>> {
-        self.get_quote(amount, min_amount_out).await
-    }
-
-    async fn deposit_account(&self) -> Result<Account> {
-        Ok(self.deposit_account_internal())
-    }
-
-    async fn deposit(&self, amount: u128) -> Result<()> {
-        self.deposit(amount).await.map(|_| ())
-    }
-
-    async fn swap(&self, amount: u128, min_amount_out: u128) -> Result<Result<u128, String>> {
-        self.swap(amount, min_amount_out).await
-    }
-
-    async fn withdraw(&self, successful_swap: bool) -> Result<u128> {
-        self.withdraw(successful_swap).await
     }
 }
