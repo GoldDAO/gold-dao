@@ -113,7 +113,13 @@ pub async fn distribute_rewards(sns_ledger_canister_id: Principal) -> Result<(),
 
     let fee = icrc_ledger_canister_c2c_client::icrc1_fee(sns_ledger_canister_id)
         .await
-        .unwrap();
+        .map_err(|e| {
+            let error_message = format!(
+                "Failed to fetch the fee of ledger canister id {sns_ledger_canister_id}: {e:?}"
+            );
+            error!("{error_message}");
+            error_message
+        })?;
     // Transfer all the tokens to sns_rewards to be distributed
     match icrc_ledger_canister_c2c_client::icrc1_balance_of(
         sns_ledger_canister_id,
@@ -124,6 +130,10 @@ pub async fn distribute_rewards(sns_ledger_canister_id: Principal) -> Result<(),
     )
     .await
     {
+        Ok(balance) if balance <= fee => {
+            info!("Nothing to transfer: the balance of {balance} does not cover the fee of {fee}");
+            Ok(())
+        }
         Ok(balance) => {
             match transfer_token(
                 [0; 32],

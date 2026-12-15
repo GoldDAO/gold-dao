@@ -28,8 +28,6 @@ fn post_upgrade(args: Args) {
                 ::deserialize(reader)
                 .unwrap();
 
-            state.data.neuron_managers.ogy.ogy_rewards_threshold = 10_000_000_000_000_u64.into(); // 100_000 OGY
-
             // uncomment these lines if you want to do an upgrade with migration
             // let (runtime_state_v0, logs, traces): (
             //     RuntimeStateV0,

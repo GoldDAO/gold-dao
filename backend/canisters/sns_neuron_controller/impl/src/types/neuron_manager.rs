@@ -79,10 +79,18 @@ pub trait NeuronManager: NeuronConfig {
         )
         .await;
 
-        if let Err(e) = transfer_result {
-            let err_msg = format!("Transfer error: {:?}", e);
-            error!("{err_msg}");
-            return Err(err_msg);
+        match transfer_result {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => {
+                let err_msg = format!("Transfer error: {:?}", e);
+                error!("{err_msg}");
+                return Err(err_msg);
+            }
+            Err(e) => {
+                let err_msg = format!("Transfer call error: {:?}", e);
+                error!("{err_msg}");
+                return Err(err_msg);
+            }
         }
 
         trace!("Calling manage_neuron to claim the neuron");

@@ -29,6 +29,7 @@ use ic_cdk::export_candid;
 use queries::list_neurons::ListNeuronsResponse;
 
 mod guards;
+mod inspect_message;
 mod jobs;
 mod lifecycle;
 mod memory;
