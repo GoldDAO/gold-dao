@@ -3,9 +3,10 @@ pub use sns_rewards_api_canister::get_historic_payment_round::{
     Args as GetHistoricPaymentRoundsArgs, Response as GetHistoricPaymentRoundsResponse,
 };
 
+use crate::guards::reject_replicated_execution;
 use crate::state::read_state;
 
-#[query(hidden = true)]
+#[query(guard = "reject_replicated_execution", hidden = true)]
 fn get_historic_payment_round(
     args: GetHistoricPaymentRoundsArgs,
 ) -> GetHistoricPaymentRoundsResponse {

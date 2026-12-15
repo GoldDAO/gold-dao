@@ -20,3 +20,14 @@ pub fn claim_reward_limits() -> Result<(), String> {
 pub fn claim_rewards_batch_limits() -> Result<(), String> {
     check("claim_rewards_batch", msg_caller(), msg_arg_data().len())
 }
+
+/// For queries whose work grows with the stored history or the number of neurons.
+/// Called as an update, by another canister or as an ingress update call, the
+/// canister would pay for that work, so they only run as queries.
+pub fn reject_replicated_execution() -> Result<(), String> {
+    if ic_cdk::api::in_replicated_execution() {
+        Err("This method can only be called as a query".to_string())
+    } else {
+        Ok(())
+    }
+}

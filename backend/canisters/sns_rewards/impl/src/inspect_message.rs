@@ -22,6 +22,19 @@ const MAX_CLAIM_REWARD_ARG_BYTES: usize = 256;
 /// An entry takes 34 bytes in candid, plus the type table.
 const MAX_CLAIM_REWARDS_BATCH_ARG_BYTES: usize = MAX_CLAIM_ENTRIES * 40 + 1024;
 
+/// Queries that refuse to run as update calls, see
+/// `guards::reject_replicated_execution`. An ingress update call to one of them can
+/// only fail.
+const QUERY_ONLY_METHODS: [&str; 7] = [
+    "get_active_payment_rounds",
+    "get_all_neurons_maturity",
+    "get_historic_payment_round",
+    "get_historic_payment_rounds",
+    "get_maturity_history_of_neuron",
+    "get_n_history",
+    "http_request",
+];
+
 #[inspect_message]
 fn inspect_message() {
     if check(&msg_method_name(), msg_caller(), msg_arg_data().len()).is_ok() {
@@ -31,6 +44,9 @@ fn inspect_message() {
 
 /// Whether `method` accepts a message from `caller` with an argument of `arg_bytes`.
 pub fn check(method: &str, caller: Principal, arg_bytes: usize) -> Result<(), String> {
+    if QUERY_ONLY_METHODS.contains(&method) {
+        return Err(format!("{method} can only be called as a query"));
+    }
     let (anonymous_allowed, max_arg_bytes) = match method {
         "confirm_participation" => (false, MAX_CONFIRM_PARTICIPATION_ARG_BYTES),
         "get_participation_status" => (true, MAX_PARTICIPATION_STATUS_ARG_BYTES),
@@ -124,6 +140,23 @@ mod tests {
         assert!(check("claim_rewards_batch", user(), largest.len()).is_ok());
         assert!(check("claim_rewards_batch", Principal::anonymous(), largest.len()).is_err());
         assert!(check("claim_rewards_batch", user(), 2 * 1024 * 1024).is_err());
+    }
+
+    #[test]
+    fn update_calls_to_query_only_methods_are_refused() {
+        for method in QUERY_ONLY_METHODS {
+            assert!(check(method, user(), 64).is_err());
+            assert!(check(method, Principal::anonymous(), 64).is_err());
+        }
+        // queries that stay cheap, and the validators SNS governance calls, are accepted
+        for method in [
+            "get_neuron_by_id",
+            "get_participation_status",
+            "icrc21_canister_call_consent_message",
+            "set_reward_token_types_validate",
+        ] {
+            assert!(check(method, user(), 64).is_ok());
+        }
     }
 
     #[test]

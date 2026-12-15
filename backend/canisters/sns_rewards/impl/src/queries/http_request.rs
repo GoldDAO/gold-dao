@@ -2,9 +2,10 @@ use http_request::{build_json_response, encode_logs, extract_route, Route};
 use ic_cdk_macros::query;
 use types::{HttpRequest, HttpResponse, TimestampMillis};
 
+use crate::guards::reject_replicated_execution;
 use crate::state::{read_state, RuntimeState};
 
-#[query(hidden = true)]
+#[query(guard = "reject_replicated_execution", hidden = true)]
 fn http_request(request: HttpRequest) -> HttpResponse {
     fn get_logs_impl(since: Option<TimestampMillis>) -> HttpResponse {
         encode_logs(bity_ic_canister_logger::export_logs(), since.unwrap_or(0))

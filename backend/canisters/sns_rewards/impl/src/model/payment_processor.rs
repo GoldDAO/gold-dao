@@ -89,29 +89,26 @@ impl PaymentProcessor {
         }
     }
 
+    /// The round `id` of `token`, if it is in the history. Decodes only that round.
     pub fn get_payment_round_history(
         &self,
         token: TokenSymbol,
         id: u16,
     ) -> Vec<(u16, PaymentRound)> {
-        let rounds = self
-            .round_history
-            .iter()
-            .filter(|((_, round_id), round)| *round_id == id && round.token == token)
-            .map(|((_, round_id), payment_round)| (round_id, payment_round.clone()))
-            .collect();
-
-        rounds
+        self.round_history
+            .get(&(token, id))
+            .map(|payment_round| (id, payment_round))
+            .into_iter()
+            .collect()
     }
 
-    pub fn get_all_round_history(&self) -> Vec<(u16, PaymentRound)> {
-        let rounds = self
-            .round_history
+    /// The first `limit` rounds of the history, in key order.
+    pub fn get_all_round_history(&self, limit: usize) -> Vec<(u16, PaymentRound)> {
+        self.round_history
             .iter()
-            .map(|((_, round_id), payment_round)| (round_id, payment_round.clone()))
-            .collect();
-
-        rounds
+            .take(limit)
+            .map(|((_, round_id), payment_round)| (round_id, payment_round))
+            .collect()
     }
 
     pub fn add_to_history(&mut self, payment_round: PaymentRound) {
@@ -274,6 +271,77 @@ mod tests {
             panic!("next_round_id decoded a payment round")
         }
         const BOUND: Bound = Bound::Unbounded;
+    }
+
+    fn history_round(token: TokenSymbol, id: u16) -> PaymentRound {
+        PaymentRound {
+            id,
+            round_funds_total: Nat::from(100u64),
+            tokens_to_distribute: Nat::from(100u64),
+            fees: Nat::from(100u64),
+            ledger_id: Principal::anonymous(),
+            token,
+            date_initialized: 1,
+            total_neuron_maturity: 100,
+            payments: BTreeMap::default(),
+            retries: 0,
+        }
+    }
+
+    #[test]
+    fn a_history_round_is_found_by_token_and_id() {
+        init_runtime_state();
+        mutate_state(|s| {
+            for id in 1..=5 {
+                for token in [TokenSymbol::ICP, TokenSymbol::OGY] {
+                    s.data
+                        .payment_processor
+                        .add_to_history(history_round(token, id));
+                }
+            }
+        });
+
+        read_state(|s| {
+            let found = s
+                .data
+                .payment_processor
+                .get_payment_round_history(TokenSymbol::OGY, 3);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].0, 3);
+            assert_eq!(found[0].1.token, TokenSymbol::OGY);
+
+            assert!(s
+                .data
+                .payment_processor
+                .get_payment_round_history(TokenSymbol::OGY, 6)
+                .is_empty());
+            assert!(s
+                .data
+                .payment_processor
+                .get_payment_round_history(TokenSymbol::GOLDAO, 3)
+                .is_empty());
+        });
+    }
+
+    #[test]
+    fn the_round_history_returns_at_most_the_limit() {
+        init_runtime_state();
+        mutate_state(|s| {
+            for id in 1..=5 {
+                s.data
+                    .payment_processor
+                    .add_to_history(history_round(TokenSymbol::ICP, id));
+            }
+        });
+
+        read_state(|s| {
+            let first = s.data.payment_processor.get_all_round_history(3);
+            assert_eq!(
+                first.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+                vec![1, 2, 3]
+            );
+            assert_eq!(s.data.payment_processor.get_all_round_history(10).len(), 5);
+        });
     }
 
     #[test]
