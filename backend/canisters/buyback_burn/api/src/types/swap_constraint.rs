@@ -53,17 +53,13 @@ impl SwapConstraint {
         match self {
             SwapConstraint::MinBuyRatio(n) => Some(sell_amount.saturating_mul(*n as u128)),
             SwapConstraint::MinBuyRatioE8s(n) => {
-                Some(div_ceil(sell_amount.saturating_mul(*n as u128), E8S))
+                Some(sell_amount.saturating_mul(*n as u128).div_ceil(E8S))
             }
             SwapConstraint::MaxSellRatio(0) => Some(u128::MAX),
-            SwapConstraint::MaxSellRatio(n) => Some(div_ceil(sell_amount, *n as u128)),
+            SwapConstraint::MaxSellRatio(n) => Some(sell_amount.div_ceil(*n as u128)),
             SwapConstraint::MinSellRatio(_) | SwapConstraint::MaxBuyRatio(_) => None,
         }
     }
-}
-
-fn div_ceil(a: u128, b: u128) -> u128 {
-    a / b + u128::from(a % b != 0)
 }
 
 // Highest floor the constraints put under the amount to buy for `sell_amount`,
