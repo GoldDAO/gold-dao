@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The neuron list gets a Participation column with the state of each neuron: confirmed, confirmation due, rewards falling (with the current share), no rewards, or not eligible for a neuron that earns nothing anyway (dissolve delay below two years, or dissolving). The card leaves such neurons out.
 - Card and column stay hidden until sns_rewards has a start date for the confirmation, so this version changes nothing before the sns_rewards upgrade that sets it.
 
+#### Changed
+
+- The Add Neuron dialog says to add only principals you trust as a hotkey, since every principal added to a neuron can claim the neuron's rewards.
+
 ### [2.6.2] - 2026-12-10
 
 #### Fix
