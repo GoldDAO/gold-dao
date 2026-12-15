@@ -1,5 +1,5 @@
 use crate::state::replace_icrc3;
-use crate::model::shutdown::Shutdown;
+use gldt_stake_common::shutdown::Shutdown;
 use bity_ic_canister_time::timestamp_millis;
 use crate::{memory::get_upgrades_memory, state::RuntimeState};
 // use crate::migrations::types::state::RuntimeStateV0;

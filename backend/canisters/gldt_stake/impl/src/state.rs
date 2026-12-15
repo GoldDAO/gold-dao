@@ -2,7 +2,7 @@ use crate::model::allocated_rewards_pool::AllocatedRewardsPool;
 use crate::model::allocated_rewards_pool::AllocatedRewardsPoolMetrics;
 use crate::model::analytics_system::AnalyticsSystem;
 use crate::model::processing_rewards_pool::ProcessingRewardsPool;
-use crate::model::shutdown::Shutdown;
+use gldt_stake_common::shutdown::Shutdown;
 use crate::model::unallocated_rewards_pool::*;
 use bity_ic_canister_state_macros::canister_state;
 use bity_ic_icrc3::transaction::TransactionType;

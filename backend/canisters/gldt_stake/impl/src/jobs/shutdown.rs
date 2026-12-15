@@ -5,7 +5,7 @@ use crate::model::event_transaction::{
     EventTransaction, EventTransactionData, StakePositionStateChange,
 };
 use crate::model::neuron_system::sync_neurons;
-use crate::model::shutdown::{
+use gldt_stake_common::shutdown::{
     apply_transfer_outcome, clear_paid_amount, plan_payouts, HotkeyRemoval, PayoutKind,
     PayoutStatus, Pool, TransferOutcome, PAYOUT_MEMO,
 };
@@ -307,7 +307,7 @@ fn reduce_total_staked(total_staked: &mut Nat, amount: &Nat) {
 
 /// Adds the payout to the canister's ICRC-3 log. The archive job is not running any more, so
 /// nothing holds the log while a call is out.
-fn record_payout(payout: &crate::model::shutdown::Payout) {
+fn record_payout(payout: &gldt_stake_common::shutdown::Payout) {
     let change = match payout.kind {
         PayoutKind::Stake => StakePositionStateChange::Withdraw {
             amount_withdrawn: payout.amount(),

@@ -8,7 +8,7 @@
 //! own: it waits as `NeedsCheck` until someone has looked at the ledger.
 
 use candid::{CandidType, Nat, Principal};
-use gldt_stake_common::stake_position::StakePosition;
+use crate::stake_position::StakePosition;
 use icrc_ledger_types::icrc1::account::Subaccount;
 use icrc_ledger_types::icrc1::transfer::TransferError;
 use serde::{Deserialize, Serialize};
@@ -285,7 +285,7 @@ pub fn retry_checked_payouts(payouts: &mut [Payout], created_at_time: u64) -> us
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gldt_stake_common::stake_position_event::DissolveStakeEvent;
+    use crate::stake_position_event::DissolveStakeEvent;
     use std::collections::HashMap;
     use utils::numeric::Percentage;
 
@@ -308,7 +308,7 @@ mod tests {
                 (TokenSymbol::OGY, Nat::from(0u64)),
             ]),
             dissolve_delay: std::time::Duration::from_secs(604_800),
-            claim_reward_status: gldt_stake_common::stake_position_event::ClaimRewardStatus::None,
+            claim_reward_status: crate::stake_position_event::ClaimRewardStatus::None,
             withdraw_state: Default::default(),
             dissolve_events: dissolving
                 .iter()

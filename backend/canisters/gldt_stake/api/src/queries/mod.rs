@@ -8,6 +8,7 @@ pub mod get_gldt_staked_history;
 pub mod get_neurons;
 pub mod get_position;
 pub mod get_proposal_votes_of_neuron;
+pub mod get_shutdown_status;
 pub mod get_total_allocated_rewards;
 pub mod get_total_staked;
 pub mod http_request;
