@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
-### [unreleased]
+### [1.2.0] - 2026-12-15
 
 This release implements SNS motion 428, the quarterly confirmation of participation, and sets when it starts.
 
