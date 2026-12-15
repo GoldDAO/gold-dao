@@ -4,5 +4,6 @@ pub mod event_transaction;
 pub mod neuron_system;
 pub mod processing_rewards_pool;
 pub mod proposal_system;
+pub mod shutdown;
 pub mod stake_system;
 pub mod unallocated_rewards_pool;
