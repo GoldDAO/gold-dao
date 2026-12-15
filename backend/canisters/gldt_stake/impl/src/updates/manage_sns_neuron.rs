@@ -6,7 +6,9 @@ pub use gldt_stake_api_canister::manage_sns_neuron::Args as ManageSnsNeuronArgs;
 pub use gldt_stake_api_canister::manage_sns_neuron::Response as ManageSnsNeuronResponse;
 use ic_cdk::query;
 use ic_cdk::update;
-use sns_governance_canister::types::{manage_neuron::Command, manage_neuron_response, ManageNeuron};
+use sns_governance_canister::types::{
+    manage_neuron::Command, manage_neuron_response, ManageNeuron,
+};
 use tracing::{error, info};
 use types::CanisterId;
 
@@ -47,7 +49,10 @@ pub(crate) async fn manage_sns_neuron_impl(
     match sns_governance_canister_c2c_client::manage_neuron(canister_id, &args).await {
         Ok(response) => match response.command {
             Some(manage_neuron_response::Command::Error(e)) => {
-                error!("MANAGE NEURON :: SNS governance refused the command: {:?}", e);
+                error!(
+                    "MANAGE NEURON :: SNS governance refused the command: {:?}",
+                    e
+                );
                 Err(format!("SNS governance refused the command: {e:?}"))
             }
             Some(command) => {

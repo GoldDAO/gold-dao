@@ -5,14 +5,14 @@ use crate::model::event_transaction::{
     EventTransaction, EventTransactionData, StakePositionStateChange,
 };
 use crate::model::neuron_system::sync_neurons;
-use gldt_stake_common::shutdown::{
-    apply_transfer_outcome, clear_paid_amount, plan_payouts, HotkeyRemoval, PayoutKind,
-    PayoutStatus, Pool, TransferOutcome, PAYOUT_MEMO,
-};
 use crate::state::{icrc3_add_transaction, mutate_state, read_state};
 use bity_ic_canister_time::{run_now_then_interval, timestamp_millis, timestamp_seconds};
 use candid::{Nat, Principal};
 use gldt_stake_common::accounts::{ALLOCATED_REWARDS_POOL, USER_STAKES_POOL};
+use gldt_stake_common::shutdown::{
+    apply_transfer_outcome, clear_paid_amount, plan_payouts, HotkeyRemoval, PayoutKind,
+    PayoutStatus, Pool, TransferOutcome, PAYOUT_MEMO,
+};
 use icrc_ledger_canister_c2c_client::{icrc1_balance_of, icrc1_fee, icrc1_transfer};
 use icrc_ledger_types::icrc1::account::{Account, Subaccount};
 use icrc_ledger_types::icrc1::transfer::{Memo, TransferArg};
@@ -66,7 +66,11 @@ async fn run() {
     let _span = tracing::info_span!("SHUTDOWN").entered();
 
     let (started, finished, planned) = read_state(|s| match &s.data.shutdown {
-        Some(shutdown) => (true, shutdown.finished_at.is_some(), shutdown.payouts.is_some()),
+        Some(shutdown) => (
+            true,
+            shutdown.finished_at.is_some(),
+            shutdown.payouts.is_some(),
+        ),
         None => (false, false, false),
     });
     if !started || finished {
@@ -112,8 +116,7 @@ async fn run() {
 
     mutate_state(|s| {
         if let Some(shutdown) = s.data.shutdown.as_mut() {
-            if shutdown.payouts_final() && matches!(shutdown.hotkeys, HotkeyRemoval::Done { .. })
-            {
+            if shutdown.payouts_final() && matches!(shutdown.hotkeys, HotkeyRemoval::Done { .. }) {
                 shutdown.finished_at = Some(timestamp_millis());
                 info!("GLDT staking is closed: every payout is final");
             }
@@ -375,22 +378,19 @@ async fn remove_hotkeys() -> (Vec<Principal>, Option<String>) {
                     }),
                 })),
             };
-            let failure = match sns_governance_canister_c2c_client::manage_neuron(
-                governance_id,
-                &args,
-            )
-            .await
-            {
-                Ok(response) => match response.command {
-                    Some(manage_neuron_response::Command::RemoveNeuronPermission(_)) => {
-                        info!("removed {principal} from neuron {neuron_id}");
-                        removed.push(principal);
-                        None
-                    }
-                    other => Some(format!("{other:?}")),
-                },
-                Err(e) => Some(format!("{e:?}")),
-            };
+            let failure =
+                match sns_governance_canister_c2c_client::manage_neuron(governance_id, &args).await
+                {
+                    Ok(response) => match response.command {
+                        Some(manage_neuron_response::Command::RemoveNeuronPermission(_)) => {
+                            info!("removed {principal} from neuron {neuron_id}");
+                            removed.push(principal);
+                            None
+                        }
+                        other => Some(format!("{other:?}")),
+                    },
+                    Err(e) => Some(format!("{e:?}")),
+                };
             if let Some(e) = failure {
                 return (
                     removed,

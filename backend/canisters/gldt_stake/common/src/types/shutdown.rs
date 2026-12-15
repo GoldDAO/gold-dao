@@ -7,8 +7,8 @@
 //! paying twice. A transfer the ledger no longer deduplicates (`TooOld`) is never resent on its
 //! own: it waits as `NeedsCheck` until someone has looked at the ledger.
 
-use candid::{CandidType, Nat, Principal};
 use crate::stake_position::StakePosition;
+use candid::{CandidType, Nat, Principal};
 use icrc_ledger_types::icrc1::account::Subaccount;
 use icrc_ledger_types::icrc1::transfer::TransferError;
 use serde::{Deserialize, Serialize};
@@ -36,15 +36,22 @@ pub enum PayoutStatus {
         block_index: Nat,
     },
     /// The amount does not cover the ledger fee, so there is nothing to send.
-    Skipped { reason: String },
+    Skipped {
+        reason: String,
+    },
     /// The ledger no longer deduplicates this transfer. Before it is sent again someone has to
     /// check on the ledger that the earlier attempts did not go through.
-    NeedsCheck { error: String },
+    NeedsCheck {
+        error: String,
+    },
 }
 
 impl PayoutStatus {
     pub fn is_final(&self) -> bool {
-        matches!(self, PayoutStatus::Paid { .. } | PayoutStatus::Skipped { .. })
+        matches!(
+            self,
+            PayoutStatus::Paid { .. } | PayoutStatus::Skipped { .. }
+        )
     }
 }
 
@@ -134,7 +141,9 @@ pub fn stake_owed(position: &StakePosition) -> Nat {
     position
         .dissolve_events
         .iter()
-        .fold(position.staked.clone(), |acc, event| acc + event.amount.clone())
+        .fold(position.staked.clone(), |acc, event| {
+            acc + event.amount.clone()
+        })
 }
 
 /// Makes one payout per position and token, ordered by owner. When a pool holds less than the
@@ -357,7 +366,10 @@ mod tests {
     #[test]
     fn one_payout_per_position_and_token_in_owner_order() {
         let positions = vec![
-            (principal(2), position(principal(2), 5_000_000_000, &[], 50 * GOLDAO_FEE)),
+            (
+                principal(2),
+                position(principal(2), 5_000_000_000, &[], 50 * GOLDAO_FEE),
+            ),
             (principal(1), position(principal(1), 0, &[2_000_000_000], 0)),
         ];
         let pools = vec![
@@ -389,8 +401,14 @@ mod tests {
     #[test]
     fn short_pool_is_shared_pro_rata_and_never_overdrawn() {
         let positions = vec![
-            (principal(1), position(principal(1), 0, &[], 300 * GOLDAO_FEE)),
-            (principal(2), position(principal(2), 0, &[], 100 * GOLDAO_FEE)),
+            (
+                principal(1),
+                position(principal(1), 0, &[], 300 * GOLDAO_FEE),
+            ),
+            (
+                principal(2),
+                position(principal(2), 0, &[], 100 * GOLDAO_FEE),
+            ),
         ];
         // The pool holds 1% less than both are owed.
         let balance = 396 * GOLDAO_FEE;
@@ -408,8 +426,15 @@ mod tests {
 
     #[test]
     fn pool_holding_enough_pays_in_full() {
-        let positions = vec![(principal(1), position(principal(1), 0, &[], 300 * GOLDAO_FEE))];
-        let pools = vec![reward_pool(TokenSymbol::GOLDAO, 301 * GOLDAO_FEE, GOLDAO_FEE)];
+        let positions = vec![(
+            principal(1),
+            position(principal(1), 0, &[], 300 * GOLDAO_FEE),
+        )];
+        let pools = vec![reward_pool(
+            TokenSymbol::GOLDAO,
+            301 * GOLDAO_FEE,
+            GOLDAO_FEE,
+        )];
 
         let payouts = plan_payouts(&positions, &pools, NOW_NANOS);
 
@@ -419,7 +444,10 @@ mod tests {
     #[test]
     fn amounts_not_covering_the_fee_are_skipped() {
         let positions = vec![
-            (principal(1), position(principal(1), GLDT_FEE, &[], GOLDAO_FEE / 2)),
+            (
+                principal(1),
+                position(principal(1), GLDT_FEE, &[], GOLDAO_FEE / 2),
+            ),
             (principal(2), position(principal(2), GLDT_FEE + 1, &[], 0)),
         ];
         let pools = vec![

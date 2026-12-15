@@ -49,8 +49,7 @@ async fn fetch_neuron(
     let args = GetNeuron {
         neuron_id: Some(neuron_id.clone()),
     };
-    match sns_governance_canister_c2c_client::get_neuron(sns_governance_canister_id, &args).await
-    {
+    match sns_governance_canister_c2c_client::get_neuron(sns_governance_canister_id, &args).await {
         Ok(GetNeuronResponse {
             result: Some(get_neuron_response::Result::Neuron(neuron)),
         }) => Ok(Some(neuron)),

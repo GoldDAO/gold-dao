@@ -1,10 +1,10 @@
 use super::init_canister;
 use crate::state::init_icrc3;
-use gldt_stake_common::shutdown::Shutdown;
-use bity_ic_canister_time::timestamp_millis;
 use crate::state::{Data, RuntimeState};
+use bity_ic_canister_time::timestamp_millis;
 use candid::Nat;
 pub use gldt_stake_api_canister::Args;
+use gldt_stake_common::shutdown::Shutdown;
 use ic_cdk_macros::init;
 use tracing::info;
 use types::TokenSymbol;
