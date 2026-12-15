@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Docs page "Confirm participation" (SNS motion 428): what neuron owners confirm each quarter, how to do it in the Gold DAO app, how long a confirmation lasts, what happens to the rewards without one and how a canister that owns neurons confirms.
 - The Rewards page lists the confirmation as a condition for rewards from 1 February 2027.
 
+### Changed
+
+- Docs, Claim rewards: a note to add only principals you trust to a neuron, since every principal added to a neuron can claim its rewards and the rewards go to the principal that claims them.
+
 ### [2.1.3] - 2026-12-08
 
 ### Added
