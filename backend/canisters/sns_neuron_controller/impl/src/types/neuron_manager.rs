@@ -16,8 +16,9 @@ use sns_governance_canister::types::{
         claim_or_refresh::{By, MemoAndController},
         ClaimOrRefresh, Command,
     },
-    manage_neuron_response, ManageNeuron, Neuron,
+    manage_neuron_response, ManageNeuron, Neuron, NeuronId,
 };
+use std::collections::BTreeSet;
 use tracing::{error, trace};
 use types::{CanisterId, TimestampMillis};
 use utils::env::Environment;
@@ -37,16 +38,17 @@ pub trait NeuronConfig {
     fn get_sns_ledger_canister_id(&self) -> CanisterId;
     fn get_neurons_mut(&mut self) -> &mut Neurons;
     fn get_neurons(&self) -> &Neurons;
+    /// The neurons the canister manages on this SNS: the jobs fetch, claim and disburse
+    /// these and no others. A neuron of another owner that lists the canister among its
+    /// principals is not managed. Governance changes the set with `update_managed_neurons`;
+    /// `stake_sns_neuron` adds the neurons it creates.
+    fn get_managed_neuron_ids(&self) -> &BTreeSet<NeuronId>;
 }
 
 #[async_trait]
 #[enum_dispatch(NeuronManagerEnum)]
 pub trait NeuronManager: NeuronConfig {
-    async fn stake_sns_neuron(
-        &self,
-        amount: u64,
-        add_disolve_delay_secs: Option<u32>,
-    ) -> Result<Vec<u8>, String> {
+    async fn stake_sns_neuron(&self, amount: u64) -> Result<NeuronId, String> {
         trace!("Starting stake_sns_neuron with amount: {}", amount);
         let nonce = generate_rand_nonce().await?;
 
@@ -103,26 +105,32 @@ pub trait NeuronManager: NeuronConfig {
             err_msg
         })?;
 
-        let neuron_id = match response.command {
+        match response.command {
             Some(manage_neuron_response::Command::ClaimOrRefresh(c)) => {
                 trace!("Neuron claimed successfully: {:?}", c.refreshed_neuron_id);
                 c.refreshed_neuron_id.ok_or_else(|| {
                     let err_msg = "Failed to retrieve neuron ID".to_string();
                     error!("{}", err_msg);
                     err_msg
-                })?
+                })
             }
             _ => {
                 let err_msg = format!("Manage neuron error (while staking) {:?}", response);
                 error!("{err_msg}");
-                return Err(err_msg);
+                Err(err_msg)
             }
-        };
+        }
+    }
 
-        if let Some(additional_dissolve_delay_seconds) = add_disolve_delay_secs {
-            trace!("Increasing dissolve delay for neuron: {:?}", neuron_id);
+    async fn increase_dissolve_delay(
+        &self,
+        neuron_id: &NeuronId,
+        additional_dissolve_delay_seconds: u32,
+    ) -> Result<(), String> {
+        let governance_canister_id = self.get_sns_governance_canister_id();
+        trace!("Increasing dissolve delay for neuron: {:?}", neuron_id);
 
-            let response = sns_governance_canister_c2c_client::manage_neuron(
+        let response = sns_governance_canister_c2c_client::manage_neuron(
                 governance_canister_id,
                 &(ManageNeuron {
                     subaccount: neuron_id.id.clone(),
@@ -146,19 +154,17 @@ pub trait NeuronManager: NeuronConfig {
                 err_msg
             })?;
 
-            match response.command {
-                Some(manage_neuron_response::Command::Configure(_)) => {
-                    trace!("Dissolve delay increased successfully");
-                }
-                _ => {
-                    let err_msg = format!("Failed to increase dissolve delay: {:?}", response);
-                    error!("{}", err_msg);
-                    return Err(err_msg);
-                }
+        match response.command {
+            Some(manage_neuron_response::Command::Configure(_)) => {
+                trace!("Dissolve delay increased successfully");
+                Ok(())
+            }
+            _ => {
+                let err_msg = format!("Failed to increase dissolve delay: {:?}", response);
+                error!("{}", err_msg);
+                Err(err_msg)
             }
         }
-
-        Ok(neuron_id.id)
     }
 
     async fn get_available_sns_rewards(&self) -> Nat {
@@ -170,15 +176,17 @@ pub trait NeuronManager: NeuronConfig {
             })
     }
 
+    /// Fetches the managed neurons, one `get_neuron` call each, and keeps them as this
+    /// manager's neurons.
     async fn fetch_and_sync_neurons(&mut self) -> Result<(), String> {
         let sns_governance_canister_id = self.get_sns_governance_canister_id();
-        let is_test_mode = read_state(|s| s.env.is_test_mode());
-        let canister_id = read_state(|s| s.env.canister_id());
+        let neuron_ids = self.get_managed_neuron_ids().clone();
 
         // Error is handled in fetch_neurons
-        let neurons = fetch_neurons(sns_governance_canister_id, canister_id, is_test_mode).await?;
+        let neurons = fetch_neurons(sns_governance_canister_id, &neuron_ids).await?;
 
-        self.get_neurons_mut().all_neurons = neurons.to_vec();
+        let now = read_state(|s| s.env.now());
+        *self.get_neurons_mut() = Neurons::new(now, neurons);
         Ok(())
     }
 

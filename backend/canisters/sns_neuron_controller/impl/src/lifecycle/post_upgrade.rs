@@ -6,8 +6,10 @@ use bity_ic_canister_logger::LogEntry;
 use bity_ic_canister_tracing_macros::trace;
 use bity_ic_stable_memory::get_reader;
 use ic_cdk_macros::post_upgrade;
+use sns_neuron_controller_api_canister::neuron_type::NeuronType;
 pub use sns_neuron_controller_api_canister::Args;
 use tracing::info;
+use utils::env::Environment;
 
 #[post_upgrade]
 #[trace]
@@ -40,6 +42,21 @@ fn post_upgrade(args: Args) {
             state.env.set_commit_hash(upgrade_args.commit_hash);
 
             bity_ic_canister_logger::init_with_logs(state.env.is_test_mode(), logs, traces);
+
+            if !state.data.managed_neurons_initialized {
+                let canister_id = state.env.canister_id();
+                state
+                    .data
+                    .neuron_managers
+                    .init_managed_neurons_from_fetched(canister_id);
+                state.data.managed_neurons_initialized = true;
+                info!(
+                    ogy = ?state.data.neuron_managers.managed_neuron_ids(&NeuronType::OGY),
+                    wtn = ?state.data.neuron_managers.managed_neuron_ids(&NeuronType::WTN),
+                    "Managed neurons set from the neurons this canister claimed"
+                );
+            }
+
             init_canister(state);
 
             info!(version = %upgrade_args.version, "Post-upgrade complete");

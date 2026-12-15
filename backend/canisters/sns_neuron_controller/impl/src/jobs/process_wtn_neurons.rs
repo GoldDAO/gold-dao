@@ -1,11 +1,12 @@
 use crate::state::{mutate_state, read_state};
-use crate::types::neuron_manager::NeuronManager;
 use crate::types::neuron_manager::NeuronRewardsManager;
+use crate::types::neuron_manager::{NeuronConfig, NeuronManager};
 use crate::utils::distribute_rewards;
 use crate::utils::retry_with_attempts;
 use bity_ic_canister_time::{run_now_then_interval, DAY_IN_MS};
 use bity_ic_canister_tracing_macros::trace;
 use icrc_ledger_types::icrc1::account::Account;
+use sns_neuron_controller_api_canister::neuron_type::NeuronType;
 use std::time::Duration;
 use tracing::{error, info};
 use types::Milliseconds;
@@ -48,6 +49,17 @@ async fn fetch_and_process_wtn_neurons(wtn_neuron_manager: &mut WtnManager) -> R
             err.to_string()
         })?;
 
+    // Write back the fetched neurons only, never the whole manager: config and managed
+    // neurons may have changed while the job was waiting.
+    let fetched = wtn_neuron_manager.get_neurons().clone();
+    let neurons = mutate_state(|s| {
+        let now = s.env.now();
+        s.data
+            .neuron_managers
+            .store_fetched_neurons(&NeuronType::WTN, fetched, now)
+    });
+    *wtn_neuron_manager.get_neurons_mut() = neurons;
+
     let available_rewards = wtn_neuron_manager.get_available_rewards().await;
     let wtn_rewards_threshold =
         read_state(|state| state.data.neuron_managers.wtn.wtn_rewards_threshold.clone());
@@ -80,11 +92,6 @@ async fn fetch_and_process_wtn_neurons(wtn_neuron_manager: &mut WtnManager) -> R
     if available_icp_rewards >= icp_rewards_threshold {
         let _ = distribute_rewards(wtn_neuron_manager.icp_ledger).await;
     }
-
-    mutate_state(|s| {
-        s.data.neuron_managers.wtn = wtn_neuron_manager.clone();
-        s.data.neuron_managers.now = s.env.now();
-    });
 
     Ok(())
 }
