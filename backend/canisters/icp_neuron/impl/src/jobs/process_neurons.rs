@@ -138,10 +138,12 @@ async fn run_async() {
             let payer = NnsPayer {
                 nns_governance_canister_id,
             };
+            let dissolved_neuron_ids = neuron_ids(&neurons_to_disburse);
             if !neurons_to_disburse.is_empty() {
                 let neurons = disburse_to_cycle_management_accounts(neurons_to_disburse).await;
                 sent_any |= pay_out_to_reward_recipients(&payer, neuron_ids(&neurons)).await;
             }
+            drop_lists_without_stake(&payer, &dissolved_neuron_ids).await;
 
             mutate_state(|s| s.data.outstanding_payments.cleanup());
 
@@ -378,7 +380,7 @@ async fn pay_out_list<P: NeuronPayer>(payer: &P, neuron_id: NnsNeuronId) -> bool
                 break;
             }
             Some(NextPayment::NoStakeLeft) => {
-                warn!("Neuron {neuron_id} has no stake left, but its payments list has open payments.");
+                drop_list_of_neuron_without_stake(neuron_id);
                 break;
             }
             Some(NextPayment::Mismatch {
@@ -413,6 +415,56 @@ async fn pay_out_list<P: NeuronPayer>(payer: &P, neuron_id: NnsNeuronId) -> bool
         }
     }
     sent_any
+}
+
+/// Drops the payments lists of neurons that have no stake left, e.g. a list whose last payments
+/// were made but not marked as complete. The lists of the dissolved neurons that still have
+/// stake are left to `pay_out_list`. A list is kept when the stake of its neuron can't be read.
+async fn drop_lists_without_stake<P: NeuronPayer>(payer: &P, dissolved_neuron_ids: &[NnsNeuronId]) {
+    let neuron_ids = read_state(|s| s.data.outstanding_payments.neuron_ids());
+    for neuron_id in neuron_ids {
+        if dissolved_neuron_ids.contains(&neuron_id) {
+            continue;
+        }
+        match payer.stake_e8s(neuron_id).await {
+            Ok(None) | Ok(Some(0)) => {
+                let now = payer.now();
+                let next =
+                    mutate_state(|s| s.data.outstanding_payments.reconcile(neuron_id, 0, now));
+                if next == Some(NextPayment::Done) {
+                    mutate_state(|s| s.data.outstanding_payments.remove_from_list(neuron_id));
+                    info!("All payments of neuron {neuron_id} are made.");
+                } else {
+                    drop_list_of_neuron_without_stake(neuron_id);
+                }
+            }
+            Ok(Some(stake_e8s)) => {
+                info!("Neuron {neuron_id} has a payments list and {stake_e8s} e8s of stake, but is not dissolved. Its list is kept.");
+            }
+            Err(err) => {
+                warn!("Could not read the stake of neuron {neuron_id}, its payments list is kept. Error: {err}");
+            }
+        }
+    }
+}
+
+/// The open payments of a neuron without stake can't be made any more. They are logged with the
+/// list, as the list may not be up to date: lists stored by earlier versions marked payments as
+/// complete from the answer to the call, not from the stake.
+fn drop_list_of_neuron_without_stake(neuron_id: NnsNeuronId) {
+    mutate_state(|s| {
+        if let Some(list) = s
+            .data
+            .outstanding_payments
+            .get_outstanding_payments(neuron_id)
+        {
+            warn!(
+                "Neuron {neuron_id} has no stake left. Dropping its payments list with the open payments {}.",
+                list.describe_open_payments()
+            );
+            s.data.outstanding_payments.remove_from_list(neuron_id);
+        }
+    });
 }
 
 /// Disburses a whole neuron to each cycle management account whose ICP balance is low. Only
@@ -514,16 +566,16 @@ async fn disburse_to_cycle_management_account(
 #[cfg(test)]
 mod tests {
     use super::{
-        last_neuron_without_payments_list, pay_out_list, pay_out_to_reward_recipients,
-        should_spawn, stake_from_neuron_info, NeuronPayer, MIN_SPAWNABLE_MATURITY_E8S,
-        SPAWN_LIMIT_ICP,
+        drop_lists_without_stake, last_neuron_without_payments_list, pay_out_list,
+        pay_out_to_reward_recipients, should_spawn, stake_from_neuron_info, NeuronPayer,
+        MIN_SPAWNABLE_MATURITY_E8S, SPAWN_LIMIT_ICP,
     };
     use bity_ic_canister_time::{DAY_IN_MS, MINUTE_IN_MS};
     use candid::Principal;
     use futures::executor::block_on;
     use ic_ledger_types::AccountIdentifier;
     use icp_neuron_common::outstanding_payments::{
-        PaymentStatus, PaymentsList, SENT_PAYMENT_EXPIRY_MS,
+        Payment, PaymentStatus, PaymentsList, SENT_PAYMENT_EXPIRY_MS,
     };
     use icrc_ledger_types::icrc1::account::Account;
     use nns_governance_canister::types::{Neuron, NeuronId};
@@ -1045,6 +1097,62 @@ mod tests {
         assert!(block_on(pay_out_list(&nns, NEURON_ID)));
 
         assert_eq!(*nns.paid.borrow(), expected_payments()[1..]);
+        assert_eq!(stored_list(NEURON_ID), None);
+    }
+
+    #[test]
+    fn drops_the_lists_of_neurons_without_stake() {
+        init_runtime_state();
+        // The list of neuron 13989127570425086474 as the previous version stored it. The neuron
+        // has no stake left; one of the two payments still marked as pending went out on
+        // 2025-05-02 (ICP block 22979921).
+        const DISSOLVED: NnsNeuronId = 13_989_127_570_425_086_474;
+        let mut stored = PaymentsList {
+            list: HashMap::from([
+                (account(4), Payment::new(971_197_885)),
+                (account(1), Payment::new(32_049_530_170)),
+                (account(2), Payment::new(32_049_530_170)),
+                (account(3), Payment::new(32_049_530_170)),
+            ]),
+            paid_in_order: false,
+        };
+        stored.update_status(account(4), PaymentStatus::Complete);
+        stored.update_status(account(3), PaymentStatus::Complete);
+        store_list(DISSOLVED, stored);
+
+        // A neuron the NNS doesn't know
+        const GONE: NnsNeuronId = 1;
+        store_list(GONE, PaymentsList::new(expected_payments()));
+        // A neuron with stake that is not dissolved
+        const NOT_DISSOLVED: NnsNeuronId = 2;
+        store_list(NOT_DISSOLVED, PaymentsList::new(expected_payments()));
+        // A dissolved neuron, which is left to `pay_out_list`
+        store_list(NEURON_ID, PaymentsList::new(expected_payments()));
+
+        let nns = MockNns::with_stake(DISSOLVED, 0);
+        nns.stakes
+            .borrow_mut()
+            .insert(NOT_DISSOLVED, 100 * E8S_PER_ICP);
+        nns.stakes.borrow_mut().insert(NEURON_ID, 0);
+
+        block_on(drop_lists_without_stake(&nns, &[NEURON_ID]));
+
+        assert_eq!(stored_list(DISSOLVED), None);
+        assert_eq!(stored_list(GONE), None);
+        assert!(stored_list(NOT_DISSOLVED).is_some());
+        assert!(stored_list(NEURON_ID).is_some());
+        assert!(nns.sent.borrow().is_empty());
+    }
+
+    #[test]
+    fn drops_a_list_without_stake_left_while_paying_out() {
+        init_runtime_state();
+        store_list(NEURON_ID, PaymentsList::new(expected_payments()));
+        let nns = MockNns::with_stake(NEURON_ID, 0);
+
+        assert!(!block_on(pay_out_list(&nns, NEURON_ID)));
+
+        assert!(nns.sent.borrow().is_empty());
         assert_eq!(stored_list(NEURON_ID), None);
     }
 

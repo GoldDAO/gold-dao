@@ -72,6 +72,12 @@ impl OutstandingPaymentsList {
             .get_mut(&neuron_id)
             .map(|list| list.reconcile(stake_e8s, now))
     }
+
+    pub fn neuron_ids(&self) -> Vec<NnsNeuronId> {
+        let mut ids: Vec<NnsNeuronId> = self.0.keys().copied().collect();
+        ids.sort();
+        ids
+    }
 }
 
 #[serde_as]
