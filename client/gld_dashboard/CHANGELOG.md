@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
+### [unreleased]
+
+#### Changed
+
+- The Add Neuron dialog says to add only principals you trust as a hotkey, since every principal added to a neuron can claim the neuron's rewards.
+
 ### [2.6.2] - 2026-12-10
 
 #### Fix
