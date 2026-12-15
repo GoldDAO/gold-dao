@@ -2,6 +2,7 @@ use crate::memory::get_swap_history_memory;
 use crate::memory::VM;
 use crate::types::*;
 use buyback_burn_api::get_active_swaps::Response;
+use buyback_burn_api::token_swaps::{SwapFundsState, MAX_ERROR_LEN};
 use candid::CandidType;
 use ic_stable_structures::StableBTreeMap;
 use serde::{Deserialize, Serialize};
@@ -43,8 +44,18 @@ impl TokenSwaps {
         token_swap
     }
 
-    pub fn upsert(&mut self, swap: TokenSwap) {
+    pub fn upsert(&mut self, mut swap: TokenSwap) {
+        swap.shorten_errors(MAX_ERROR_LEN);
         self.swaps.insert(swap.swap_id, swap);
+    }
+
+    /// Changes only what `f` changes in the stored record, so a caller that
+    /// awaited in between never writes back fields someone else has set.
+    pub fn update<F: FnOnce(&mut TokenSwap)>(&mut self, swap_id: u128, f: F) -> Option<TokenSwap> {
+        let swap = self.swaps.get_mut(&swap_id)?;
+        f(swap);
+        swap.shorten_errors(MAX_ERROR_LEN);
+        Some(swap.clone())
     }
 
     pub fn get(&self, swap_id: u128) -> Option<&TokenSwap> {
@@ -82,12 +93,29 @@ impl TokenSwaps {
         }
     }
 
-    pub fn archive_active_swaps(&mut self) -> Result<(), String> {
-        let swap_ids: Vec<u128> = self.swaps.keys().cloned().collect();
-        for &swap_id in &swap_ids {
-            self.archive_swap(swap_id)?;
+    /// Moves the active swaps whose funds are all back in the canister's
+    /// accounts to the history. Swaps with funds still in a pool or waiting to
+    /// go back to their source subaccount stay active for the recovery job.
+    pub fn archive_settled_swaps(&mut self) -> usize {
+        let settled: Vec<u128> = self
+            .swaps
+            .values()
+            .filter(|swap| swap.funds_state() == SwapFundsState::Settled)
+            .map(|swap| swap.swap_id)
+            .collect();
+        for swap_id in &settled {
+            let _ = self.archive_swap(*swap_id);
         }
-        Ok(())
+        settled.len()
+    }
+
+    pub fn archive_if_settled(&mut self, swap_id: u128) -> bool {
+        match self.swaps.get(&swap_id) {
+            Some(swap) if swap.funds_state() == SwapFundsState::Settled => {
+                self.archive_swap(swap_id).is_ok()
+            }
+            _ => false,
+        }
     }
 
     pub fn get_active_swaps(&self) -> Response {
@@ -108,4 +136,71 @@ pub struct TokenSwapsMetrics {
     active_swaps: HashMap<u128, TokenSwap>,
     active_swaps_len: u64,
     history_len: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use buyback_burn_api::icpswap::ICPSwapConfig;
+    use buyback_burn_api::swap_config::ExchangeConfig;
+    use candid::Principal;
+    use types::TokenSymbol;
+
+    fn swap_config(swap_client_id: u128) -> SwapConfig {
+        SwapConfig {
+            swap_client_id,
+            input_token: TokenSymbol::ICP,
+            output_token: TokenSymbol::GLDT,
+            exchange_config: ExchangeConfig::ICPSwap(ICPSwapConfig::new(Principal::anonymous())),
+        }
+    }
+
+    #[test]
+    fn only_settled_swaps_are_archived() {
+        let mut swaps = TokenSwaps::default();
+        let stranded = swaps.push_new(swap_config(1), 0).swap_id;
+        swaps.update(stranded, |s| {
+            s.transfer = Some(Ok(10));
+            s.notified_dex_at = Some(Err("assertion failed at SwapPool.mo:624".to_string()));
+        });
+        let orphan = swaps.push_new(swap_config(1), 0).swap_id;
+        let done = swaps.push_new(swap_config(3), 0).swap_id;
+        swaps.update(done, |s| {
+            s.transfer = Some(Ok(11));
+            s.notified_dex_at = Some(Ok(()));
+            s.amount_swapped = Some(Ok(Ok(5)));
+            s.withdrawn_from_dex_at = Some(Ok(1));
+            s.success = Some(true);
+        });
+
+        assert_eq!(swaps.archive_settled_swaps(), 2);
+        assert_eq!(
+            swaps.swaps.keys().copied().collect::<Vec<_>>(),
+            vec![stranded]
+        );
+        assert!(swaps.get_swap_info(orphan).unwrap().is_archived);
+        assert!(swaps.get_swap_info(done).unwrap().is_archived);
+        assert!(!swaps.archive_if_settled(stranded));
+
+        swaps.update(stranded, |s| s.recovered_at = Some(Ok(2)));
+        assert!(swaps.archive_if_settled(stranded));
+        assert!(swaps.swaps.is_empty());
+        assert_eq!(swaps.history.len(), 3);
+    }
+
+    #[test]
+    fn update_changes_only_the_given_fields_and_caps_errors() {
+        let mut swaps = TokenSwaps::default();
+        let id = swaps.push_new(swap_config(1), 0).swap_id;
+        swaps.update(id, |s| s.transfer = Some(Ok(10)));
+        let updated = swaps
+            .update(id, |s| s.notified_dex_at = Some(Err("e".repeat(10_000))))
+            .unwrap();
+        assert_eq!(updated.transfer, Some(Ok(10)));
+        match updated.notified_dex_at {
+            Some(Err(e)) => assert!(e.len() <= MAX_ERROR_LEN),
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(swaps.update(id + 1, |s| s.success = Some(true)).is_none());
+    }
 }

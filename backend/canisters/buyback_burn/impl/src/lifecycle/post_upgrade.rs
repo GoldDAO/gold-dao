@@ -23,8 +23,10 @@ fn post_upgrade(args: Args) {
             // NOTE: uncomment these lines if you want to do a normal upgrade
             let (mut state, logs, traces): (RuntimeState, Vec<LogEntry>, Vec<LogEntry>) =
                 bity_ic_serializer::deserialize(reader).unwrap();
-            // NOTE: remove all failed swaps from the active swaps list and archive them
-            let _ = state.data.token_swaps.archive_active_swaps();
+            // Swaps whose funds are still in a pool, or still have to go back to
+            // their source subaccount, stay active for the recovery job.
+            let archived = state.data.token_swaps.archive_settled_swaps();
+            info!("Archived {archived} settled swaps");
 
             // NOTE: uncomment these lines if you want to do an upgrade with migration
             // let (runtime_state_v0, logs, traces): (RuntimeStateV0, Vec<LogEntry>, Vec<LogEntry>) =
