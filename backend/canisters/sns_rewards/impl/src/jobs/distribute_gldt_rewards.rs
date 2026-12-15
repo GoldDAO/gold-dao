@@ -18,6 +18,7 @@ use crate::jobs::distribute_rewards::fetch_reward_pool_balance;
 use crate::jobs::distribute_rewards::pay_active_rounds;
 use crate::jobs::distribute_rewards::return_funds_of_closed_rounds;
 use crate::jobs::distribute_rewards::transfer_funds_to_payment_round_account;
+use crate::jobs::ClearOnDrop;
 use crate::state::{mutate_state, read_state};
 use crate::utils::next_14_feb_seconds;
 use crate::utils::next_first_wednesday_of_month_seconds;
@@ -122,14 +123,12 @@ pub async fn run_distribution() {
     mutate_state(|s| {
         s.data.gldt_distribution_in_progress = Some(true);
     });
+    let lock = ClearOnDrop(|s| s.data.gldt_distribution_in_progress = Some(false));
 
     distribute_gldt_rewards().await;
 
     ic_cdk::println!("[GLDT_REWARDS] Releasing GLDT distribution lock");
-
-    mutate_state(|s| {
-        s.data.gldt_distribution_in_progress = Some(false);
-    });
+    drop(lock);
 }
 
 fn schedule_retry(delay: Duration) {

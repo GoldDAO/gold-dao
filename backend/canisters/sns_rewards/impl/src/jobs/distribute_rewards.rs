@@ -21,6 +21,7 @@ the reward pool, so the neurons it could not pay get their share in a later roun
 */
 
 use crate::{
+    jobs::ClearOnDrop,
     model::payment_processor::RoundFunds,
     state::{mutate_state, read_state, RuntimeState},
     utils::transfer_token,
@@ -29,7 +30,7 @@ use bity_ic_canister_time::{start_job_weekly_at, timestamp_millis};
 use candid::{Nat, Principal};
 use futures::{
     future::{err, join_all},
-    Future, FutureExt,
+    Future,
 };
 use icrc_ledger_types::icrc1::account::Account;
 use sns_governance_canister::types::NeuronId;
@@ -75,13 +76,12 @@ pub fn run_distribution(initial_run_time: TimestampMillis) {
     mutate_state(|s| {
         s.data.reward_distribution_in_progress = Some(true);
     });
+    let lock = ClearOnDrop(|s| s.data.reward_distribution_in_progress = Some(false));
 
-    ic_cdk::futures::spawn(distribute_rewards().then(move |_| {
-        mutate_state(|s| {
-            s.data.reward_distribution_in_progress = Some(false);
-        });
-        async {}
-    }));
+    ic_cdk::futures::spawn(async move {
+        let _lock = lock;
+        distribute_rewards().await;
+    });
 }
 
 fn schedule_retry(initial_run_time: TimestampMillis, delay: Duration) {

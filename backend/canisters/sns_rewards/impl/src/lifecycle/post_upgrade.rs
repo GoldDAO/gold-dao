@@ -42,6 +42,11 @@ fn post_upgrade(args: Args) {
             state.env.set_version(upgrade_args.version);
             state.env.set_commit_hash(upgrade_args.commit_hash);
 
+            // no job of the previous version runs on after an upgrade, so a distribution
+            // flag that is still set is stale
+            state.data.reward_distribution_in_progress = Some(false);
+            state.data.gldt_distribution_in_progress = Some(false);
+
             if let Some(start) = upgrade_args.participation_enforcement_start {
                 let now = state.env.now();
                 // a trap here fails the upgrade and keeps the previous version and state
