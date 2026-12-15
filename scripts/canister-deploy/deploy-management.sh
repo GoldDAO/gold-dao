@@ -9,7 +9,8 @@ if [[ $REINSTALL == "reinstall" ]]; then
 
   if [[ $NETWORK =~ ^(local|staging)$ ]]; then
     TESTMODE=true
-    AUTHORIZED_PRINCIPAL=465sx-szz6o-idcax-nrjhv-hprrp-qqx5e-7mqwr-wadib-uo7ap-lofbe-dae
+    # the key that runs this deploy (in CI the PEM_FILE_STAGING key)
+    AUTHORIZED_PRINCIPAL=$(dfx identity get-principal)
   elif [[ $NETWORK =~ ^(ic)$ ]]; then
     TESTMODE=false
     AUTHORIZED_PRINCIPAL=2we4k-xim55-asne3-m7o22-fliz6-lmu6q-5pwc5-evfit-4scxr-itg7g-xae
