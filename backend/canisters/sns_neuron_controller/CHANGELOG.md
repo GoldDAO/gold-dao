@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 #### Changed
 
+- **Staging authorized principals**: Staging and local installs put the key that runs the deploy on the list instead of the fixed staging key `465sx`.
 - **Candid interface**: `can.did` extracted again from the canister wasm. It now also lists `update_ogy_config`, `update_wtn_config` and `icrc10_supported_standards`, which were missing.
 
 ### [1.0.10] - 2025-12-02

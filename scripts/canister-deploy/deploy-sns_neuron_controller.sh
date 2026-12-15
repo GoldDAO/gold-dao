@@ -10,7 +10,8 @@ if [[ $REINSTALL == "reinstall" ]]; then
   if [[ $NETWORK =~ ^(local|staging)$ ]]; then
 
     TESTMODE=true
-    AUTHORIZED_PRINCIPAL=465sx-szz6o-idcax-nrjhv-hprrp-qqx5e-7mqwr-wadib-uo7ap-lofbe-dae
+    # the key that runs this deploy (in CI the PEM_FILE_STAGING key)
+    AUTHORIZED_PRINCIPAL=$(dfx identity get-principal)
 
     OGY_SNS_GOVERNANCE_CANISTER_ID=jtpnb-waaaa-aaaal-ajc6q-cai
     OGY_SNS_LEDGER_CANISTER_ID=j5naj-nqaaa-aaaal-ajc7q-cai
