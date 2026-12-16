@@ -27,6 +27,7 @@ This release implements SNS motion 428, the quarterly confirmation of participat
 #### Changed
 
 - **Dependencies**: candid 0.10.20, from 0.10.17 in 1.1.5.
+- **Test mode**: a canister in test mode, as on staging, scans all neurons at the daily update instead of stopping after about 500. This canister runs with test mode off, so nothing changes for it.
 
 #### Fixed
 

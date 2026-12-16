@@ -28,12 +28,14 @@ pub async fn synchronise_neuron_data() {
         return;
     }
     let canister_id = read_state(|state| state.data.sns_governance_canister);
-    let is_test_mode = read_state(|s| s.env.is_test_mode());
     mutate_state(|state| {
         state.data.neuron_system.sync_info.last_synced_start = timestamp_millis();
         state.set_is_synchronizing_neurons(true);
     });
 
+    // Test mode (staging) scans all neurons too. Staging follows the production
+    // governance, and the dashboard shows a neuron outside the scan as not
+    // eligible, so no one could confirm it there.
     let mut number_of_scanned_neurons = 0;
     let mut continue_scanning = true;
     // the max limit of 100 is given by the list_neurons call implementation. Cannot increase it.
@@ -73,9 +75,6 @@ pub async fn synchronise_neuron_data() {
                         },
                         |n| {
                             continue_scanning = true;
-                            if is_test_mode && number_of_scanned_neurons >= 400 {
-                                continue_scanning = false;
-                            }
                             n.id.clone()
                         }
                     );
