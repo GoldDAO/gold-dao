@@ -13,9 +13,22 @@ else
     exit 1
 fi
 
+# Apple Silicon gets the arm64 build instead of the x86_64 one under Rosetta. Ask sysctl,
+# because uname -m says x86_64 when the shell itself runs under Rosetta.
+if [[ $PLATFORM == darwin ]] && [[ $(sysctl -n hw.optional.arm64 2>/dev/null) == 1 ]]
+then
+    ARCH=arm64
+else
+    case $(uname -m) in
+        x86_64) ARCH=x86_64 ;;
+        arm64|aarch64) ARCH=arm64 ;;
+        *) echo "Architecture not supported: $(uname -m)"; exit 1 ;;
+    esac
+fi
+
 cd backend/integration_testing
-echo "PocketIC download starting"
-curl -Ls https://github.com/dfinity/pocketic/releases/download/${POCKET_IC_SERVER_VERSION}/pocket-ic-x86_64-${PLATFORM}.gz -o pocket-ic.gz || exit 1
+echo "PocketIC ${POCKET_IC_SERVER_VERSION} (${ARCH}-${PLATFORM}) download starting"
+curl -fLsS https://github.com/dfinity/pocketic/releases/download/${POCKET_IC_SERVER_VERSION}/pocket-ic-${ARCH}-${PLATFORM}.gz -o pocket-ic.gz || exit 1
 gzip -df pocket-ic.gz
 chmod +x pocket-ic
 

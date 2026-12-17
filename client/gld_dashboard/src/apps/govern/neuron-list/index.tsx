@@ -25,6 +25,8 @@ import { ClaimRewardStateReducerAtom } from "../claim-reward/claim-one/atoms";
 import Dialog from "@shared/ui/dialog/Dialog";
 import ClaimRewardsConfirm from "../claim-reward/claim-one/Confirm";
 import ClaimRewardsDetails from "../claim-reward/claim-one/Details";
+import useUserParticipation from "../participation/useUserParticipation";
+import BadgeParticipation from "../participation/BadgeParticipation";
 
 const ClaimRewardsBtn = ({ neuronId }: { neuronId: string }) => {
   const { unauthenticatedAgent, isConnected, principalId } = useAuth();
@@ -115,6 +117,11 @@ const List = () => {
     }
   );
 
+  // Shown once the rewards canister enforces confirmations (SNS proposal 428).
+  const participation = useUserParticipation();
+  const participationStatus =
+    participation.data?.enforcementStart != null ? participation.data : null;
+
   const columns = useMemo<ColumnDef<NeuronUser>[]>(
     () => [
       {
@@ -183,6 +190,22 @@ const List = () => {
         ),
         header: "Age",
       },
+      ...(participationStatus
+        ? [
+            {
+              id: "participation",
+              cell: ({ row }: { row: { original: NeuronUser } }) => (
+                <div className="flex items-center justify-center">
+                  <BadgeParticipation
+                    neuronId={row.original.id}
+                    status={participationStatus}
+                  />
+                </div>
+              ),
+              header: "Participation",
+            },
+          ]
+        : []),
       {
         cell: ({ row }) => (
           <div className="flex items-center justify-center">
@@ -192,7 +215,7 @@ const List = () => {
         header: "Actions",
       },
     ],
-    [decimals.isSuccess, decimals.data]
+    [decimals.isSuccess, decimals.data, participationStatus]
   );
 
   const table = useReactTable({

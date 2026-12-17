@@ -86,6 +86,10 @@ const AddNeuron = ({
               Link your neurons by adding your previously copied principal as a
               "hotkey" to each of your neurons
             </Card.Text>
+            <div className="mt-2 text-sm text-copper">
+              Only add principals you trust. Every principal added to a neuron
+              can claim the neuron's rewards.
+            </div>
           </Card>
           <Card step={4}>
             <Card.Title>It's done!</Card.Title>

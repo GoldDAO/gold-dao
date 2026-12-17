@@ -30,6 +30,13 @@ spec:
 # settings, so only the production deploy jobs receive them. Build jobs must
 # keep environment names outside "production/".
 
+# Frontends are deployed in dfx's default mode, which upgrades the asset
+# canister and keeps its files; the asset sync then uploads what changed and
+# deletes what the build no longer has. With --mode reinstall the canister
+# was wiped first, and a sync that failed afterwards (for instance on a stale
+# asset list, as on the gld_dashboard preprod deploy of 2026-12-10) left the
+# site empty until the job was run again.
+
 .staging deploy template:
   stage: deploy
   interruptible: false
@@ -60,7 +67,7 @@ $[[ inputs.src-folder ]] staging deploy:
       allow_failure: true
   needs: ["$[[ inputs.src-folder ]] staging build"]
   script:
-    - dfx deploy --network $TARGET_NETWORK --no-wallet --mode reinstall -y $[[ inputs.src-folder ]]
+    - dfx deploy --network $TARGET_NETWORK --no-wallet -y $[[ inputs.src-folder ]]
   environment:
     name: staging/$[[ inputs.src-folder ]]
     deployment_tier: staging
@@ -88,7 +95,7 @@ $[[ inputs.src-folder ]] preprod deploy:
       allow_failure: true
   needs: ["$[[ inputs.src-folder ]] preprod build"]
   script:
-    - dfx deploy --network $TARGET_NETWORK --no-wallet --mode reinstall -y $[[ inputs.src-folder ]]
+    - dfx deploy --network $TARGET_NETWORK --no-wallet -y $[[ inputs.src-folder ]]
   environment:
     name: preprod/$[[ inputs.src-folder ]]
     deployment_tier: testing
@@ -119,7 +126,7 @@ $[[ inputs.src-folder ]] production deploy:
       if [ "$DEPLOY_VIA_SNS_PROPOSAL" = true ]; then
         . scripts/frontend-deploy/sns_frontend_deploy.sh $[[ inputs.src-folder ]] $TARGET_NETWORK
       else
-        dfx deploy --network $TARGET_NETWORK --no-wallet --mode reinstall -y $[[ inputs.src-folder ]]
+        dfx deploy --network $TARGET_NETWORK --no-wallet -y $[[ inputs.src-folder ]]
       fi
   environment:
     name: production/$[[ inputs.src-folder ]]

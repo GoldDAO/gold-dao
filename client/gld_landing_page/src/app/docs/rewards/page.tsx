@@ -15,7 +15,7 @@ export default function Page () {
       lead='GOLDAO neurons that are locked for two years and vote receive ICP, OGY, WTN and GLDT. The tokens come from what the treasury earns.'
     >
       <h2>Which neurons receive rewards</h2>
-      <p>A neuron receives rewards when both of these are true:</p>
+      <p>A neuron receives rewards when all of these are true:</p>
       <ul>
         <li>
           Its dissolve delay is at least 730 days and it is not dissolving. The
@@ -26,6 +26,14 @@ export default function Page () {
           It votes, either itself or by following another neuron. A neuron that
           does not vote gains no maturity, and rewards follow maturity (see
           below).
+        </li>
+        <li>
+          From 1 February 2027: its owner confirmed participation for the current
+          quarter, see{' '}
+          <Link href={docsPath('confirm-participation')}>
+            Confirm participation
+          </Link>
+          . Without a confirmation its share falls to zero over 28 days.
         </li>
       </ul>
       <p>

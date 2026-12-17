@@ -1,6 +1,7 @@
 use ic_cdk::export_candid;
 
 mod guards;
+mod inspect_message;
 mod jobs;
 mod lifecycle;
 mod memory;

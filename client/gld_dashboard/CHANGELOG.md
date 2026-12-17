@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
+### [2.7.0] - 2026-12-15
+
+#### Added
+
+- Confirmation of participation (SNS motion 428) on the Govern page. A card above "My GOLDAO neurons" shows whether the neurons of the connected principal are confirmed, by when to confirm, or how far their rewards have fallen. Its button opens a dialog with the statement "I vote myself, or I chose the neuron I follow", and one confirmation covers all of the principal's neurons.
+- The neuron list gets a Participation column with the state of each neuron: confirmed, confirmation due, rewards falling (with the current share), no rewards, or not eligible for a neuron that earns nothing anyway (dissolve delay below two years, or dissolving). The card leaves such neurons out.
+- Card and column stay hidden until sns_rewards has a start date for the confirmation, so this version changes nothing before the sns_rewards upgrade that sets it.
+
+#### Changed
+
+- The Add Neuron dialog says to add only principals you trust as a hotkey, since every principal added to a neuron can claim the neuron's rewards.
+
+#### Fix
+
+- A login whose delegation has expired (after 7 days) is logged out when the page loads. The dashboard used to show it as connected and send its claims and confirmations as the anonymous principal, which sns_rewards refuses.
+- When sns_rewards refuses a confirmation as anonymous, the dialog asks to log in again instead of "Please retry later".
+
 ### [2.6.2] - 2026-12-10
 
 #### Fix
