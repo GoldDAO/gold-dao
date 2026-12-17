@@ -21,7 +21,7 @@ const failureText = (failure: ConfirmParticipationFailure): string => {
     case "NotActive":
       return "Confirmations are not open yet.";
     case "AnonymousCaller":
-      return "Connect your wallet to confirm.";
+      return "Your login has expired. Log out, log in again, then confirm.";
   }
 };
 

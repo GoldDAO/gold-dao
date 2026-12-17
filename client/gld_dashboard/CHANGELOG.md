@@ -18,6 +18,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - The Add Neuron dialog says to add only principals you trust as a hotkey, since every principal added to a neuron can claim the neuron's rewards.
 
+#### Fix
+
+- A login whose delegation has expired (after 7 days) is logged out when the page loads. The dashboard used to show it as connected and send its claims and confirmations as the anonymous principal, which sns_rewards refuses.
+- When sns_rewards refuses a confirmation as anonymous, the dialog asks to log in again instead of "Please retry later".
+
 ### [2.6.2] - 2026-12-10
 
 #### Fix
