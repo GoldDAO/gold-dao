@@ -12,6 +12,7 @@ import {
   useAuth,
   useIsInitializing,
   useAgent,
+  useIdentity,
 } from "@amerej/identitykit/react";
 import { Agent, HttpAgent } from "@dfinity/agent";
 import {
@@ -30,7 +31,8 @@ const InternetIdentityIdAi = {
 };
 
 const AuthProviderInit = ({ children }: { children: ReactNode }) => {
-  const { user } = useAuth();
+  const { user, disconnect } = useAuth();
+  const identity = useIdentity();
   const isInitializing = useIsInitializing();
   const [state, setState] = useAtom(authStateAtom);
   const [unauthenticatedAgent, setUnauthenticatedAgent] = useState<
@@ -41,6 +43,17 @@ const AuthProviderInit = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     HttpAgent.create({ host: "https://ic0.app" }).then(setUnauthenticatedAgent);
   }, []);
+
+  // After a reload, identitykit restores the user from storage even when the
+  // stored delegation has expired, and then signs every call with the anonymous
+  // identity: the user looks logged in, but canisters refuse their update calls.
+  // Log out so they log in again. `identity` is undefined for wallets that sign
+  // each call themselves (OISY), so this only covers delegations.
+  useEffect(() => {
+    if (user && identity?.getPrincipal().isAnonymous()) {
+      disconnect();
+    }
+  }, [user, identity, disconnect]);
 
   useEffect(() => {
     setState((prevState) => ({

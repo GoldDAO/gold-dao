@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import DocsPage from '@/components/docs/DocsPage'
-import { Ext, Figure } from '@/components/docs/elements'
+import { Ext, Figure, Note } from '@/components/docs/elements'
 import { docsMetadata } from '@/docs/metadata'
 import { docsPath } from '@/docs/nav'
 import { links } from '@/links'
@@ -25,6 +25,11 @@ export default function Page () {
         claim for it. A hotkey can vote, make proposals and claim rewards for
         the neuron. It cannot disburse or dissolve it.
       </p>
+      <Note>
+        Add only principals you trust. Every principal added to a neuron, as a
+        hotkey or otherwise, can claim the neuron&apos;s rewards, and the
+        rewards go to the principal that claims them.
+      </Note>
 
       <h2>Add your neuron to the app</h2>
       <ol>

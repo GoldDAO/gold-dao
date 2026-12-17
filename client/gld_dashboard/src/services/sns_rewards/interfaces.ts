@@ -66,6 +66,32 @@ export type TokenSymbol = { 'ICP': null } |
 export interface UpgradeArgs {
   'version': BuildVersion,
   'commit_hash': string,
+  'participation_enforcement_start': [] | [bigint],
+}
+export interface ConfirmParticipationSuccess {
+  'neuron_ids': Array<NeuronId>,
+  'confirmed_until': bigint,
+}
+export type ConfirmParticipationError = { 'NotActive': null } |
+{ 'RateLimited': { 'retry_at': bigint } } |
+{ 'NoNeurons': null } |
+{ 'AnonymousCaller': null };
+export type ConfirmParticipationResult = { 'Ok': ConfirmParticipationSuccess } |
+{ 'Err': ConfirmParticipationError };
+export interface GetParticipationStatusArgs { 'neuron_ids': Array<NeuronId> }
+export interface NeuronParticipation {
+  'reward_share_bps': number,
+  'expires_at': [] | [bigint],
+  'reward_eligible': boolean,
+  'confirmed_until': [] | [bigint],
+  'neuron_id': NeuronId,
+}
+export interface GetParticipationStatusResponse {
+  'now': bigint,
+  'enforcement_start': [] | [bigint],
+  'decay_period_ms': bigint,
+  'confirmation_valid_until': [] | [bigint],
+  'neurons': Array<NeuronParticipation>,
 }
 export interface _SERVICE {
   'claim_reward': ActorMethod<[Args], Response>,
@@ -73,6 +99,11 @@ export interface _SERVICE {
   'set_daily_goldao_burn_rate': ActorMethod<[bigint], Response_1>,
   'set_reserve_transfer_amounts': ActorMethod<[Args_2], Response_1>,
   'set_reward_token_types': ActorMethod<[Args_3], Response_2>,
+  'confirm_participation': ActorMethod<[], ConfirmParticipationResult>,
+  'get_participation_status': ActorMethod<
+    [GetParticipationStatusArgs],
+    GetParticipationStatusResponse
+  >,
 }
 export declare const idlFactory: IDL.InterfaceFactory;
 export declare const init: (args: { IDL: typeof IDL }) => IDL.Type[];

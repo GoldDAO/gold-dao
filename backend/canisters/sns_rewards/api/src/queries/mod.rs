@@ -6,6 +6,7 @@ pub mod get_historic_payment_round;
 pub mod get_maturity_history_of_neuron;
 pub mod get_n_history;
 pub mod get_neuron_by_id;
+pub mod get_participation_status;
 pub mod get_reserve_transfer_amounts;
 pub mod get_reward_token_types;
 pub mod icrc10;

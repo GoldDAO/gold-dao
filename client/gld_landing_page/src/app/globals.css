@@ -110,6 +110,11 @@
     @apply font-semibold text-content;
   }
 
+  /* A statement quoted word for word, such as the one confirmed for rewards */
+  .docs-content blockquote {
+    @apply mt-6 border-l-2 border-gold pl-5 text-lg font-medium text-content;
+  }
+
   /* Canister ids, neuron ids and account ids are long and have no spaces */
   .docs-content code {
     @apply rounded bg-line/60 px-1.5 py-0.5 font-mono text-[0.875em];

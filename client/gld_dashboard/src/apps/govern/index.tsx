@@ -11,6 +11,7 @@ import ClaimRewardDisclaimer from "./claim-reward/claim-disclaimer";
 import ClaimRewardsConfirm from "./claim-reward/claim-all/Confirm";
 import ClaimRewardsDetails from "./claim-reward/claim-all/Details";
 import AddNeuronDialog from "./add-neuron";
+import ParticipationCard from "./participation";
 import BtnConnectWallet from "@shared/components/connect-wallet-btn";
 import BtnPrimary from "@shared/ui/button/HorizontalButton";
 
@@ -50,6 +51,7 @@ const Govern = () => {
         </div>
 
         <div className="p-4 xl:p-8">
+          <ParticipationCard onAddNeuron={() => setOpenAddNeuronDialog(true)} />
           <div className="flex items-center justify-between mb-4 xl:mb-8">
             <div>My GOLDAO neurons</div>
             <BtnPrimary

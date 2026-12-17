@@ -14,13 +14,11 @@ Global and token-specific locks ensure that distribution jobs do not overlap wit
 neuron synchronization or other active reward cycles.
 */
 
-use crate::jobs::distribute_rewards::distribute_rewards;
 use crate::jobs::distribute_rewards::fetch_reward_pool_balance;
-use crate::jobs::distribute_rewards::finalize_distribution;
-use crate::jobs::distribute_rewards::process_payment_round;
-use crate::jobs::distribute_rewards::should_retry_distribution;
+use crate::jobs::distribute_rewards::pay_active_rounds;
+use crate::jobs::distribute_rewards::return_funds_of_closed_rounds;
 use crate::jobs::distribute_rewards::transfer_funds_to_payment_round_account;
-use crate::jobs::distribute_rewards::MAX_RETRIES;
+use crate::jobs::ClearOnDrop;
 use crate::state::{mutate_state, read_state};
 use crate::utils::next_14_feb_seconds;
 use crate::utils::next_first_wednesday_of_month_seconds;
@@ -125,14 +123,12 @@ pub async fn run_distribution() {
     mutate_state(|s| {
         s.data.gldt_distribution_in_progress = Some(true);
     });
+    let lock = ClearOnDrop(|s| s.data.gldt_distribution_in_progress = Some(false));
 
-    distribute_gldt_rewards(0).await;
+    distribute_gldt_rewards().await;
 
     ic_cdk::println!("[GLDT_REWARDS] Releasing GLDT distribution lock");
-
-    mutate_state(|s| {
-        s.data.gldt_distribution_in_progress = Some(false);
-    });
+    drop(lock);
 }
 
 fn schedule_retry(delay: Duration) {
@@ -141,35 +137,22 @@ fn schedule_retry(delay: Duration) {
     });
 }
 
-pub async fn distribute_gldt_rewards(retry_attempt: u8) {
-    let pending_payment_rounds =
-        read_state(|state| state.data.payment_processor.get_active_rounds());
+pub async fn distribute_gldt_rewards() {
+    return_funds_of_closed_rounds().await;
 
-    if pending_payment_rounds.is_empty() && retry_attempt == 0 {
-        if create_new_gldt_payment_round().await.is_err() {
-            error!("[GLDT_REWARDS] Failed to create new GLDT payment round");
-            return;
-        }
-    }
-
-    let active_rounds = read_state(|state| state.data.payment_processor.get_active_rounds());
-
-    if active_rounds.is_empty() {
+    if read_state(|state| {
+        state
+            .data
+            .payment_processor
+            .has_active_round(&TokenSymbol::GLDT)
+    }) {
+        info!("[GLDT_REWARDS] The last GLDT round is still active, no new round");
+    } else if create_new_gldt_payment_round().await.is_err() {
+        error!("[GLDT_REWARDS] Failed to create new GLDT payment round");
         return;
     }
 
-    for payment_round in active_rounds {
-        process_payment_round(payment_round.clone(), retry_attempt).await;
-    }
-
-    let processed_payment_rounds =
-        read_state(|state| state.data.payment_processor.get_active_rounds());
-
-    if should_retry_distribution(&processed_payment_rounds) && retry_attempt < MAX_RETRIES {
-        ic_cdk::futures::spawn(distribute_rewards(retry_attempt + 1));
-    } else {
-        finalize_distribution(processed_payment_rounds);
-    }
+    pay_active_rounds().await;
 }
 
 pub async fn create_new_gldt_payment_round() -> Result<(), String> {

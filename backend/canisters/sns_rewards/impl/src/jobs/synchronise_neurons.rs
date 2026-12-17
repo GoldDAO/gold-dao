@@ -28,12 +28,14 @@ pub async fn synchronise_neuron_data() {
         return;
     }
     let canister_id = read_state(|state| state.data.sns_governance_canister);
-    let is_test_mode = read_state(|s| s.env.is_test_mode());
     mutate_state(|state| {
         state.data.neuron_system.sync_info.last_synced_start = timestamp_millis();
         state.set_is_synchronizing_neurons(true);
     });
 
+    // Test mode (staging) scans all neurons too. Staging follows the production
+    // governance, and the dashboard shows a neuron outside the scan as not
+    // eligible, so no one could confirm it there.
     let mut number_of_scanned_neurons = 0;
     let mut continue_scanning = true;
     // the max limit of 100 is given by the list_neurons call implementation. Cannot increase it.
@@ -54,7 +56,11 @@ pub async fn synchronise_neuron_data() {
                 mutate_state(|state| {
                     debug!("Updating neurons");
                     response.neurons.iter().for_each(|neuron| {
-                        state.data.neuron_system.upsert_neuron(neuron);
+                        state
+                            .data
+                            .neuron_system
+                            .upsert_neuron(neuron, &mut state.data.participation);
+                        state.data.neuron_index.update(neuron);
                     });
                 });
                 let number_of_received_neurons = response.neurons.len();
@@ -69,9 +75,6 @@ pub async fn synchronise_neuron_data() {
                         },
                         |n| {
                             continue_scanning = true;
-                            if is_test_mode && number_of_scanned_neurons >= 400 {
-                                continue_scanning = false;
-                            }
                             n.id.clone()
                         }
                     );
@@ -86,6 +89,13 @@ pub async fn synchronise_neuron_data() {
     }
     info!("Successfully scanned {number_of_scanned_neurons} neurons.");
     mutate_state(|state| {
+        let pruned = state
+            .data
+            .participation
+            .prune_expired(state.data.neuron_system.sync_info.last_synced_start);
+        if pruned > 0 {
+            info!("Dropped {pruned} confirmations of participation that no longer earn.");
+        }
         state.data.neuron_system.sync_info.last_synced_end = timestamp_millis();
         state
             .data
@@ -129,7 +139,10 @@ mod tests {
         // ********************************
 
         mutate_state(|state| {
-            state.data.neuron_system.upsert_neuron(&neuron);
+            state
+                .data
+                .neuron_system
+                .upsert_neuron(&neuron, &mut state.data.participation);
         });
 
         let mut expected_result = NeuronInfo {
@@ -170,7 +183,10 @@ mod tests {
 
         mutate_state(|state| {
             state.data.neuron_system.sync_info.last_synced_start += 100;
-            state.data.neuron_system.upsert_neuron(&neuron);
+            state
+                .data
+                .neuron_system
+                .upsert_neuron(&neuron, &mut state.data.participation);
         });
 
         expected_result = NeuronInfo {
@@ -214,7 +230,10 @@ mod tests {
 
         mutate_state(|state| {
             state.data.neuron_system.sync_info.last_synced_start += 150;
-            state.data.neuron_system.upsert_neuron(&neuron);
+            state
+                .data
+                .neuron_system
+                .upsert_neuron(&neuron, &mut state.data.participation);
         });
 
         expected_result = NeuronInfo {
@@ -255,7 +274,10 @@ mod tests {
 
         mutate_state(|state| {
             state.data.neuron_system.sync_info.last_synced_start += 150;
-            state.data.neuron_system.upsert_neuron(&neuron);
+            state
+                .data
+                .neuron_system
+                .upsert_neuron(&neuron, &mut state.data.participation);
         });
 
         expected_result = NeuronInfo {
@@ -308,7 +330,10 @@ mod tests {
         // ********************************
 
         mutate_state(|state| {
-            state.data.neuron_system.upsert_neuron(&neuron);
+            state
+                .data
+                .neuron_system
+                .upsert_neuron(&neuron, &mut state.data.participation);
         });
 
         let mut expected_result = NeuronInfo {
@@ -349,7 +374,10 @@ mod tests {
 
         mutate_state(|state| {
             state.data.neuron_system.sync_info.last_synced_start += 100;
-            state.data.neuron_system.upsert_neuron(&neuron);
+            state
+                .data
+                .neuron_system
+                .upsert_neuron(&neuron, &mut state.data.participation);
         });
 
         expected_result = NeuronInfo {
@@ -395,7 +423,10 @@ mod tests {
 
         mutate_state(|state| {
             state.data.neuron_system.sync_info.last_synced_start += 150;
-            state.data.neuron_system.upsert_neuron(&neuron);
+            state
+                .data
+                .neuron_system
+                .upsert_neuron(&neuron, &mut state.data.participation);
         });
 
         expected_result = NeuronInfo {
@@ -436,7 +467,10 @@ mod tests {
         ];
 
         mutate_state(|state| {
-            state.data.neuron_system.upsert_neuron(&neuron);
+            state
+                .data
+                .neuron_system
+                .upsert_neuron(&neuron, &mut state.data.participation);
         });
 
         expected_result = NeuronInfo {
@@ -478,7 +512,10 @@ mod tests {
 
         mutate_state(|state| {
             state.data.neuron_system.sync_info.last_synced_start += 150;
-            state.data.neuron_system.upsert_neuron(&neuron);
+            state
+                .data
+                .neuron_system
+                .upsert_neuron(&neuron, &mut state.data.participation);
         });
 
         expected_result = NeuronInfo {
@@ -520,7 +557,10 @@ mod tests {
 
         mutate_state(|state| {
             state.data.neuron_system.sync_info.last_synced_start += 150;
-            state.data.neuron_system.upsert_neuron(&neuron);
+            state
+                .data
+                .neuron_system
+                .upsert_neuron(&neuron, &mut state.data.participation);
         });
 
         expected_result = NeuronInfo {

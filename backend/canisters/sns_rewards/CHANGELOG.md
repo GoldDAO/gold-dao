@@ -6,7 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
-### [unreleased]
+### [1.2.0] - 2026-12-15
+
+This release implements SNS motion 428, the quarterly confirmation of participation, and sets when it starts.
+
+- **Start: 1 February 2027, 00:00 UTC.** The upgrade argument of this proposal sets `participation_enforcement_start = opt 1_801_440_000_000` (milliseconds since the Unix epoch). Until then every neuron earns rewards as before.
+- **What neuron owners do**: confirm once per quarter that "I vote myself, or I chose the neuron I follow", on the Govern page of app.gold-dao.org or by calling `confirm_participation`. One confirmation covers every GOLDAO neuron on which the confirming principal had a permission, for example as a hotkey, at the last daily update (09:00 UTC). New and split neurons, and neurons that get a new hotkey, can be confirmed from the next daily update on.
+- **Launch**: a confirmation made from now until 31 March 2027 is valid until 30 June 2027. After that, a confirmation is valid until the end of its quarter, or of the next quarter when made in the last 14 days of a quarter.
+- **Without a confirmation**: from the start, or from the end of the confirmed period, the share of a neuron's maturity gain that counts towards rewards falls linearly from 100% to 0% over 28 days. The share is taken at each daily update (09:00 UTC) and applies to the maturity gained since the previous one, so a confirmation counts from the next daily update on, for the whole day before it. What a neuron loses goes to the confirmed neurons and is not paid back after a late confirmation.
+- **Neurons owned by canisters** (such as the ORIGYN neuron controller) must call `confirm_participation` from that canister.
+- **No way back after the start**: a downgrade to 1.1.5 drops all confirmations and the start, and once 1 February 2027 has passed it can't be set again as the start.
+
+#### Added
+
+- **Confirmation of participation**: according to proposal 428, rewards need a confirmation of participation once per quarter. `confirm_participation` confirms every GOLDAO neuron on which the caller has a permission until the end of the quarter, or of the next quarter when called in the last 14 days of a quarter. Confirmations made before the end of the quarter in which enforcement starts last until the end of the following quarter. The neurons of each principal come from an index that sns_rewards fills right after an install or upgrade and keeps up to date at the daily update, so a confirmation needs no call to SNS governance and covers any number of neurons.
+- **Reward decay for unconfirmed neurons**: from `participation_enforcement_start` (upgrade argument, in milliseconds), the share of an unconfirmed neuron's maturity gain that counts towards rewards falls linearly from 100% to 0% over 28 days. The rest goes to the confirmed neurons and is not paid later. A later upgrade can move a start that is still in the future; the confirmations made so far then count as if the new start had been set from the beginning. An upgrade with a start in the past, more than a year ahead, or after the current start has passed fails.
+- **Participation status**: `get_participation_status` returns the confirmation and current reward share of a list of neurons, at most 500 per call, and whether each one met the conditions for rewards at the last daily update. The metrics show how many neurons are confirmed. The daily update drops confirmations under which a neuron's share has fallen to zero, after which `confirmed_until` of that neuron is empty; its share stays zero.
+- **Limits against cycle drain**: after a successful confirmation a caller waits 10 minutes before the next one (`RateLimited`). A `canister_inspect_message` turns away ingress messages to `confirm_participation` from the anonymous principal or with an argument over 64 bytes, and those to `get_participation_status` over 21 KB, before the canister pays for them.
+
+#### Changed
+
+- **Dependencies**: candid 0.10.20, from 0.10.17 in 1.1.5.
+- **Test mode**: a canister in test mode, as on staging, scans all neurons at the daily update instead of stopping after about 500. This canister runs with test mode off, so nothing changes for it.
+
+#### Fixed
+
+- **Maturity gains**: A neuron that starts to be tracked, or is tracked again after it was not eligible, takes the maturity disbursements it already has in progress as accounted for. Every sync takes the current maturity as the base for the next one, also when the maturity went down.
+- **Payment rounds**: A round with failed payments goes to the history after three retries, with the status of each payment, and what it could not pay goes back to the reward pool, so those neurons get their share in a later round. A round of one token no longer holds back the rounds of the other tokens. A completed payment adds its maturity to the neuron's rewarded maturity once, when it completes. The in-progress flags of the distributions are cleared when a job stops early and on upgrade.
+- **History queries**: `get_n_history`, `get_maturity_history_of_neuron`, `get_all_neurons_maturity`, `get_active_payment_rounds`, `get_historic_payment_round`, `get_historic_payment_rounds` and `http_request` answer only as queries, and `canister_inspect_message` turns away ingress update calls to them. `get_n_history` and `get_maturity_history_of_neuron` return at most 1,000 entries, `get_historic_payment_rounds` the first 10 rounds, and `get_historic_payment_round` reads only the round it is asked for.
+- **Next round id**: The weekly distribution picks the id of the next round from the keys of the stored rounds, without reading the rounds.
+- **Cycle drain through claims**: `claim_reward` and `claim_rewards_batch` refuse the anonymous principal and oversized arguments, in `canister_inspect_message` and again in a guard for calls from other canisters. `claim_rewards_batch` accepts at most 1,000 entries, claims a repeated neuron and token pair once, and checks the caller's permissions with one `list_neurons` call instead of one `get_neuron` call per entry. SNS governance lists no more than the first 100 neurons of a principal, so for a caller with more, the claimed neurons missing from that list are looked up in the neuron index and each one found there is checked with a `get_neuron` call. Permissions are always checked with SNS governance at the time of the claim, because the rewards are paid to the caller. An entry for a neuron that is not the caller's, or that does not exist, now fails with `NeuronHotKeyInvalid` instead of `NeuronDoesNotExist`.
 
 ### [1.1.5] - 2026-06-20
 

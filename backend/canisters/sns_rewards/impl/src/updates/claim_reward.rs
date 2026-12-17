@@ -9,6 +9,7 @@ use tracing::error;
 use types::{TokenInfo, TokenSymbol};
 
 use crate::{
+    guards::claim_reward_limits,
     state::{read_state, RuntimeState},
     utils::{
         authenticate_by_hotkey, fetch_neuron_data_by_id, transfer_token,
@@ -17,7 +18,7 @@ use crate::{
 };
 use utils::env::Environment;
 
-#[update]
+#[update(guard = "claim_reward_limits")]
 async fn claim_reward(args: ClaimRewardArgs) -> ClaimRewardResponse {
     let caller = read_state(|s| s.env.caller());
     claim_reward_impl(args.neuron_id, args.token, caller).await

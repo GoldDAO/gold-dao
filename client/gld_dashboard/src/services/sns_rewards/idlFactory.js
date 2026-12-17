@@ -7,6 +7,7 @@ export const idlFactory = ({ IDL }) => {
   const UpgradeArgs = IDL.Record({
     version: BuildVersion,
     commit_hash: IDL.Text,
+    participation_enforcement_start: IDL.Opt(IDL.Nat64),
   });
   const InitArgs = IDL.Record({
     sns_gov_canister_id: IDL.Principal,
@@ -79,12 +80,49 @@ export const idlFactory = ({ IDL }) => {
     Success: IDL.Null,
     InternalError: IDL.Text,
   });
+  const ConfirmParticipationSuccess = IDL.Record({
+    neuron_ids: IDL.Vec(NeuronId),
+    confirmed_until: IDL.Nat64,
+  });
+  const ConfirmParticipationError = IDL.Variant({
+    NotActive: IDL.Null,
+    RateLimited: IDL.Record({ retry_at: IDL.Nat64 }),
+    NoNeurons: IDL.Null,
+    AnonymousCaller: IDL.Null,
+  });
+  const ConfirmParticipationResult = IDL.Variant({
+    Ok: ConfirmParticipationSuccess,
+    Err: ConfirmParticipationError,
+  });
+  const GetParticipationStatusArgs = IDL.Record({
+    neuron_ids: IDL.Vec(NeuronId),
+  });
+  const NeuronParticipation = IDL.Record({
+    reward_share_bps: IDL.Nat16,
+    expires_at: IDL.Opt(IDL.Nat64),
+    reward_eligible: IDL.Bool,
+    confirmed_until: IDL.Opt(IDL.Nat64),
+    neuron_id: NeuronId,
+  });
+  const GetParticipationStatusResponse = IDL.Record({
+    now: IDL.Nat64,
+    enforcement_start: IDL.Opt(IDL.Nat64),
+    decay_period_ms: IDL.Nat64,
+    confirmation_valid_until: IDL.Opt(IDL.Nat64),
+    neurons: IDL.Vec(NeuronParticipation),
+  });
   return IDL.Service({
     claim_reward: IDL.Func([Args], [Response], []),
     claim_rewards_batch: IDL.Func([Args_1], [Result], []),
     set_daily_goldao_burn_rate: IDL.Func([IDL.Nat], [Response_1], []),
     set_reserve_transfer_amounts: IDL.Func([Args_2], [Response_1], []),
     set_reward_token_types: IDL.Func([Args_3], [Response_2], []),
+    confirm_participation: IDL.Func([], [ConfirmParticipationResult], []),
+    get_participation_status: IDL.Func(
+      [GetParticipationStatusArgs],
+      [GetParticipationStatusResponse],
+      ["query"]
+    ),
   });
 };
 export const init = ({ IDL }) => {
@@ -96,6 +134,7 @@ export const init = ({ IDL }) => {
   const UpgradeArgs = IDL.Record({
     version: BuildVersion,
     commit_hash: IDL.Text,
+    participation_enforcement_start: IDL.Opt(IDL.Nat64),
   });
   const InitArgs = IDL.Record({
     sns_gov_canister_id: IDL.Principal,

@@ -1,6 +1,8 @@
+use std::collections::BTreeSet;
 use std::str::FromStr;
 
 use candid::{CandidType, Nat, Principal};
+use ic_cdk::call::Call;
 use icrc_ledger_types::icrc1::{
     account::{Account, Subaccount},
     transfer::TransferArg,
@@ -150,6 +152,37 @@ pub async fn fetch_neuron_data_by_id(neuron_id: &NeuronId) -> FetchNeuronDataByI
             FetchNeuronDataByIdResponse::InternalError(e.to_string())
         }
     }
+}
+
+/// SNS governance returns at most 100 neurons per `list_neurons` call. With
+/// `of_principal` it returns the first 100 neurons of that principal and ignores
+/// `start_page_at`, so the others can't be listed.
+pub const LIST_NEURONS_PAGE_SIZE: usize = 100;
+const LIST_NEURONS_TIMEOUT_SECONDS: u32 = 60;
+
+/// Returns the IDs of the neurons on which `principal` holds a permission now, the same
+/// rule as `authenticate_by_hotkey`, with one call to SNS governance: all of them when
+/// there are fewer than `LIST_NEURONS_PAGE_SIZE`, otherwise that many of them.
+pub async fn list_first_neuron_ids_of(principal: Principal) -> Result<BTreeSet<NeuronId>, String> {
+    let governance = read_state(|state| state.data.sns_governance_canister);
+    let args = sns_governance_canister::list_neurons::Args {
+        limit: LIST_NEURONS_PAGE_SIZE as u32,
+        start_page_at: None,
+        of_principal: Some(principal),
+    };
+    let response: sns_governance_canister::list_neurons::Response =
+        Call::bounded_wait(governance, "list_neurons")
+            .change_timeout(LIST_NEURONS_TIMEOUT_SECONDS)
+            .with_arg(&args)
+            .await
+            .map_err(|error| format!("list_neurons failed: {error:?}"))?
+            .candid()
+            .map_err(|error| format!("list_neurons returned an unexpected response: {error:?}"))?;
+    Ok(response
+        .neurons
+        .into_iter()
+        .filter_map(|neuron| neuron.id)
+        .collect())
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -194,9 +194,14 @@ impl PaymentRound {
     /// converts a u16 to a valid sub account
     /// payment round sub accounts should always have their ids at the END of a 32 byte array of 0's
     pub fn get_payment_round_sub_account_id(&self) -> Subaccount {
+        Self::sub_account_of_round(self.id)
+    }
+
+    /// The subaccount that holds the funds of round `id`.
+    pub fn sub_account_of_round(id: u16) -> Subaccount {
         let mut subaccount: [u8; 32] = [0; 32];
         // u16 -> bytes
-        let num_bytes: [u8; 2] = self.id.to_be_bytes();
+        let num_bytes: [u8; 2] = id.to_be_bytes();
         // add u16 bytes to end of 32 byte array
         subaccount[32 - 2..].copy_from_slice(&num_bytes);
 
