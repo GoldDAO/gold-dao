@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
+### [2.7.1] - 2026-12-18
+
+#### Changed
+
+- The Earn page says that GLDT staking has closed and that the staking canister (gldt_stake 1.1.0) paid every position out to its owner: the staked GLDT, amounts still dissolving included, and the claimable rewards. It no longer offers to stake, claim or withdraw. A connected user sees an amount only while a payout of theirs is not final yet. The page no longer reads the maintenance flag of the management canister.
+- The GLDT token in the wallet no longer has an Earn button.
+
 ### [2.7.0] - 2026-12-15
 
 #### Added

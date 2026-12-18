@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
+### [2.2.1] - 2026-12-18
+
+### Changed
+
+- Docs, FAQ: the entry for GLDT stakers says that staking has closed and every position was paid out to its owner, instead of asking them to claim and withdraw on the Earn page.
+
 ### [2.2.0] - 2026-12-15
 
 ### Added
