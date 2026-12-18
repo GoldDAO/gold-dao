@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### [unreleased]
 
+#### Changed
+
+- **Reward payouts checked against the stake of the neuron**: the job pays the list of a dissolved neuron out one payment at a time, in a fixed order, and reads the stake of the neuron from the NNS (`get_neuron_info`) before each step. A payment is marked as sent before its disburse goes out, counts as made once the stake shows it, and only then is the next payment of the list sent. A payment the stake doesn't show is sent again once its signed message can't be executed any more (after one hour). Until now a payment counted as made when the call was sent, and the payments of a list were sent in no fixed order, so the stored statuses could differ from what was actually paid, in either direction. Payments lists stored by 1.1.8 load unchanged; their open payments are paid in order once the stake shows that none of them was made.
+- A new payments list is split from the stake the NNS reports for the neuron.
+- Only one run of the neuron processing job can be in progress at a time. A run that starts while another one is in progress stops right away.
+- The job runs again five minutes after a run only when a spawn or a disburse may have gone out in it, not after every run that found neurons to spawn or to disburse.
+- The cycle management accounts only take neurons that have no payments list.
+- The hidden `process_neurons_manual` method has the same governance guard as the other update methods.
+
+#### Fixed
+
+- A signed call counts as sent only when the IC answers with HTTP status 202. Before, every answer counted, and an answer body that was not valid UTF-8 made the call trap.
+- Payments lists of neurons without stake are removed, and the payments they still showed as open are logged. This removes the list of neuron 13989127570425086474, whose stake is 0 while two of its payments were still marked as pending.
+
 ### [1.1.8] - 2026-11-18
 
 #### Changed

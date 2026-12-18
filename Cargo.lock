@@ -2000,6 +2000,7 @@ name = "icp_neuron_common"
 version = "0.1.0"
 dependencies = [
  "bity-ic-ledger-utils",
+ "bity-ic-serializer",
  "candid",
  "icrc-ledger-types",
  "nns_governance_canister",

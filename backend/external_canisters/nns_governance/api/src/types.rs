@@ -310,6 +310,18 @@ pub struct GovernanceError {
     pub error_message: String,
 }
 
+/// The public information about a neuron that `get_neuron_info` returns. Only the fields read
+/// here are listed; candid leaves out the others when decoding.
+#[derive(CandidType, Serialize, Deserialize, Clone, Debug)]
+pub struct NeuronInfo {
+    /// The stake of the neuron minus its fees, in e8s.
+    pub stake_e8s: u64,
+    pub state: i32,
+    pub dissolve_delay_seconds: u64,
+    pub created_timestamp_seconds: u64,
+    pub retrieved_at_timestamp_seconds: u64,
+}
+
 pub mod governance_error {
     use super::*;
 
