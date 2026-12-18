@@ -5,7 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
-### [unreleased]
+### [1.4.1] - 2026-12-18
 
 Version 1.4.0 was tagged on 2026-12-18 but never deployed to production. The upgrade goes from 1.3.1 straight to this version and brings every change listed here, those tagged as 1.4.0 included.
 
