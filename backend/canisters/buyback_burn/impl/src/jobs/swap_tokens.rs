@@ -27,8 +27,13 @@ pub(crate) const APPROVAL_TTL: Duration = Duration::from_secs(10 * 60);
 pub(crate) enum RunOutcome {
     /// Another job held the guard.
     Busy,
-    /// Nothing was moved: the pool is closed, the price is below the floor, ...
+    /// Nothing was moved because the job turned the swap down: the price is
+    /// below its floor, the amount is too small, or the job is gone.
     Skipped,
+    /// Nothing was moved because the job could not swap: the pool is closed,
+    /// a call failed, the job has no price floor, or funds of an earlier swap
+    /// are still to recover.
+    Unavailable,
     /// Funds were moved for a swap, whether the swap went through or not.
     Attempted,
 }
@@ -113,6 +118,7 @@ async fn run_constrained_jobs_round(retry_when_busy: bool) {
     });
     job_ids.sort();
 
+    let mut outcomes = Vec::with_capacity(job_ids.len());
     for job_id in job_ids {
         match run_swap_job(job_id).await {
             // exclusive: skip lower-priority jobs and stake ICP
@@ -125,11 +131,16 @@ async fn run_constrained_jobs_round(retry_when_busy: bool) {
                 }
                 return;
             }
-            RunOutcome::Skipped => {}
+            outcome => outcomes.push(outcome),
         }
     }
 
-    // Step 3: no job swapped, stake ICP as fallback.
+    // Step 3: no job swapped, stake ICP as fallback, but only when every job
+    // turned its swap down. While a pool is closed the ICP waits for it.
+    if !may_stake_icp(&outcomes) {
+        info!("A swap job could not run this round, keeping the ICP instead of staking it.");
+        return;
+    }
     match GuardExchangeJob::new(STAKE_ICP_GUARD_ID) {
         Ok(_guard) => {
             info!("No constrained swap conditions met, staking ICP.");
@@ -137,6 +148,12 @@ async fn run_constrained_jobs_round(retry_when_busy: bool) {
         }
         Err(e) => info!("Not staking ICP this round: {}", e),
     }
+}
+
+/// Whether a round whose jobs did not swap may stake the ICP: only when every
+/// job turned its swap down, not when one of them could not use its pool.
+fn may_stake_icp(outcomes: &[RunOutcome]) -> bool {
+    !outcomes.contains(&RunOutcome::Unavailable)
 }
 
 pub fn run(exchange_job_id: u128) {
@@ -214,7 +231,7 @@ async fn swap(job: &ExchangeJob) -> RunOutcome {
             "Job {} has no price constraint (MinBuyRatio, MinBuyRatioE8s or MaxSellRatio), not swapping.",
             job.id
         );
-        return RunOutcome::Skipped;
+        return RunOutcome::Unavailable;
     }
     if has_open_swaps(job.id) {
         // settle them first, under the guard this run already holds
@@ -224,26 +241,26 @@ async fn swap(job: &ExchangeJob) -> RunOutcome {
                 "Job {} has swaps with funds still to recover, not swapping.",
                 job.id
             );
-            return RunOutcome::Skipped;
+            return RunOutcome::Unavailable;
         }
     }
     if let Err(e) = check_pool_open(pool).await {
         info!("Job {}: {}, not swapping.", job.id, e);
-        return RunOutcome::Skipped;
+        return RunOutcome::Unavailable;
     }
 
     let available = match get_token_balance_u128(input.ledger_id, source).await {
         Ok(available) => available,
         Err(e) => {
             error!("Job {}: {}", job.id, e);
-            return RunOutcome::Skipped;
+            return RunOutcome::Unavailable;
         }
     };
     let budget = match nat_to_u128(job.rate_per_interval.apply_to(&Nat::from(available))) {
         Ok(budget) => budget,
         Err(e) => {
             error!("Job {}: {}", job.id, e);
-            return RunOutcome::Skipped;
+            return RunOutcome::Unavailable;
         }
     };
     let Some((moved, deposit)) = swap_amounts(budget, fee, source.is_some()) else {
@@ -258,7 +275,7 @@ async fn swap(job: &ExchangeJob) -> RunOutcome {
         Ok(quote) => quote,
         Err(e) => {
             error!("Job {}: quote failed: {}", job.id, e);
-            return RunOutcome::Skipped;
+            return RunOutcome::Unavailable;
         }
     };
     if let Err(reason) = swap_limit(job, deposit, quote, output.fee) {
@@ -297,7 +314,7 @@ async fn swap(job: &ExchangeJob) -> RunOutcome {
         update_swap(swap_id, move |r| r.funding_transfer = Some(result));
         if !funded {
             finish(swap_id, false);
-            return RunOutcome::Skipped;
+            return RunOutcome::Unavailable;
         }
     }
 
@@ -786,6 +803,18 @@ mod tests {
             10_000_000
         )
         .is_err());
+    }
+
+    #[test]
+    fn icp_is_staked_only_when_every_job_turned_its_swap_down() {
+        use RunOutcome::{Skipped, Unavailable};
+        assert!(may_stake_icp(&[]));
+        assert!(may_stake_icp(&[Skipped]));
+        assert!(may_stake_icp(&[Skipped, Skipped]));
+        // a closed pool keeps the ICP, whatever the other jobs did
+        assert!(!may_stake_icp(&[Unavailable]));
+        assert!(!may_stake_icp(&[Unavailable, Skipped]));
+        assert!(!may_stake_icp(&[Skipped, Unavailable]));
     }
 
     #[test]

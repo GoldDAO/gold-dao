@@ -5,6 +5,7 @@ use bity_ic_canister_time::HOUR_IN_MS;
 use bity_ic_types::BuildVersion;
 use buyback_burn_api::exchange_job_config::ExchangeJobConfig;
 use buyback_burn_api::icpswap::ICPSwapConfig;
+use buyback_burn_api::stake_icp_config::StakeIcpConfig;
 use buyback_burn_api::swap_config::ExchangeConfig;
 use buyback_burn_api::Args;
 use candid::CandidType;
@@ -47,6 +48,7 @@ impl Debug for TestEnv {
 pub struct TestEnvBuilder {
     controller: Principal,
     buyback_burn_id: CanisterId,
+    stake_icp_fallback: bool,
 }
 
 impl Default for TestEnvBuilder {
@@ -54,6 +56,7 @@ impl Default for TestEnvBuilder {
         Self {
             controller: random_principal(),
             buyback_burn_id: Principal::from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            stake_icp_fallback: false,
         }
     }
 }
@@ -65,6 +68,13 @@ impl TestEnvBuilder {
 
     pub fn with_controller(mut self, principal: Principal) -> Self {
         self.controller = principal;
+        self
+    }
+
+    /// Runs the job on the shared timer, which stakes ICP when no job swaps,
+    /// like the GOLDAO and OGY jobs on mainnet.
+    pub fn with_stake_icp_fallback(mut self) -> Self {
+        self.stake_icp_fallback = true;
         self
     }
 
@@ -101,12 +111,15 @@ impl TestEnvBuilder {
                 ],
                 post_transfer_action: None,
                 max_slippage_bps: None,
-                own_timer: Some(true),
+                own_timer: Some(!self.stake_icp_fallback),
             }],
             icp_swap_canister_id: Principal::from_text("7eikv-2iaaa-aaaag-qdgwa-cai").unwrap(),
             commit_hash: "".to_string(),
             authorized_principals: vec![self.controller.clone()],
-            stake_icp_config: None,
+            stake_icp_config: self.stake_icp_fallback.then(|| StakeIcpConfig {
+                job_interval_ms: HOUR_IN_MS,
+                ..StakeIcpConfig::default()
+            }),
         });
 
         let buyback_burn_canister_id = setup_buyback_burn_canister(
