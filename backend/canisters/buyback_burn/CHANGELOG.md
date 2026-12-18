@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
+### [unreleased]
+
+#### Changed
+
+- **ICP fallback while a pool is closed**: The shared timer stakes ICP into the NNS neuron only when every job on it turned its swap down (price below the floor, amount too small). When a job cannot use its pool (pool not in Normal mode or not available, a quote, balance or transfer call failed, funds of an earlier swap still to recover, no price floor), the round keeps the ICP in the canister for the swaps. Until now a closed pool counted like a price below the floor: since the ICPSwap pools went withdraw-only, every round staked 1/42 of the ICP balance into the neuron, about 245 ICP between 2026-12-10 and 2026-12-18.
+
 ### [1.4.0] - 2026-12-18
 
 #### Added
