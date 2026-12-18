@@ -1,15 +1,15 @@
-use crate::wasms::GLDT_STAKE;
 use candid::encode_one;
 use candid::Principal;
 use pocket_ic::PocketIc;
+use types::CanisterWasm;
 
 pub fn setup_gldt_stake_canister(
     pic: &PocketIc,
     canister_id: Principal,
+    wasm: CanisterWasm,
     args: gldt_stake_api_canister::Args,
     controller: Principal,
 ) -> Principal {
-    let gldt_stake_wasm = GLDT_STAKE.clone();
     pic.add_cycles(canister_id, 100_000_000_000_000_000_000);
 
     pic.set_controllers(
@@ -23,7 +23,7 @@ pub fn setup_gldt_stake_canister(
 
     pic.install_canister(
         canister_id,
-        gldt_stake_wasm,
+        wasm,
         encode_one(args).unwrap(),
         Some(controller.clone()),
     );

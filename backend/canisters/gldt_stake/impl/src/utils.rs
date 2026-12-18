@@ -1,6 +1,4 @@
-use crate::state::mutate_state;
-use candid::{CandidType, Principal};
-use gldt_stake_common::{stake_position::StakePosition, stake_position_event::WithdrawState};
+use candid::CandidType;
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 use time::Weekday;
@@ -82,18 +80,4 @@ impl TimeInterval {
 
         false
     }
-}
-
-pub fn set_withdraw_state_of_position(
-    principal: Principal,
-    stake_position: &StakePosition,
-    new_state: WithdrawState,
-) {
-    let mut updated_position = stake_position.clone();
-    updated_position.withdraw_state = new_state;
-    mutate_state(|s| {
-        s.data
-            .stake_system
-            .upsert_stake_position(principal, updated_position)
-    });
 }

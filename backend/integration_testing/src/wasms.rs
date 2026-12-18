@@ -13,6 +13,8 @@ lazy_static! {
     pub static ref BUYBACK_BURN_OLD: CanisterWasm = get_canister_wasm_gz("buyback_burn_old");
     // Built from the tag sns_rewards-v1.1.5, the version on mainnet since SNS proposal 388.
     pub static ref REWARDS_V1_1_5: CanisterWasm = get_canister_wasm_gz("sns_rewards_v1_1_5");
+    // gldt_stake as released in gldt_stake-v1.0.19, built with the inttest feature.
+    pub static ref GLDT_STAKE_V1_0_19: CanisterWasm = get_canister_wasm_gz("gldt_stake_v1_0_19");
 
     // SNS wasms
     pub static ref SNS_SWAP: CanisterWasm = get_canister_wasm_gz("sns_swap");

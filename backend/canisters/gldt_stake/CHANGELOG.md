@@ -8,6 +8,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### [unreleased]
 
+#### Added
+
+- **Authorized principals on upgrade**: The upgrade argument takes an optional `authorized_principals` list. When given, it replaces the principals that may call the governance methods (`manage_sns_neuron`, `manual_token_transfer` and the other methods behind the same guard). Left out, the list stays as it is, so earlier upgrade arguments keep working. Until now the list could only be set at install, so taking a key off it needed a reinstall.
+- **GLDT staking closes**: The first upgrade to this version closes staking for good. A job pays every position out to its owner's default account: the staked GLDT, amounts still dissolving or dissolved but not withdrawn included, and the claimable rewards of each token. Each payout is less the ledger fee, as a withdrawal or claim was. The payouts are planned once, from the pool balances read after the upgrade. A pool that holds less than its positions are owed (the GOLDAO rewards on 2026-12-15, by about 10 GOLDAO) is shared out in proportion to what each position is owed, and an amount that does not cover the fee is skipped. Every transfer keeps its `created_at_time` and memo across retries, so the ledger cannot execute it twice. The job runs right after the upgrade and then every ten minutes until every payout is final.
+- **Neuron permissions**: The same job takes every principal other than the canister off the canister's neurons (on 2026-12-15 the vote and propose hotkeys `vab2v` and `pzl47` on the 100M GOLDAO neuron). The neuron stays with the canister, and the governance methods still reach it, so the GOLDAO can be disbursed once the neuron has dissolved.
+- **get_shutdown_status**: Query with every payout and its status, the principals taken off the neurons, and when the closing finished.
+- **retry_shutdown_payouts**: Governance method for a payout the ledger no longer deduplicates (it answered `TooOld`). It sends the payout again with a new `created_at_time`, so it is only for after a check on the ledger that the earlier attempts did not go through.
+
+#### Changed
+
+- **Production authorized principals**: Every production deployment, upgrade or reinstall, sets the list to Gold DAO SNS governance (`tr3th`) and `wmy6h`, the list the live canister already has. A reinstall used to put the production deployment key `2we4k` on it.
+- **Staging authorized principals**: Staging and local deployments put the key that runs the deploy on the list instead of the fixed staging key `465sx`, and every staging upgrade sends it, so a new CI key replaces the old one on the next staging deploy.
+- **manage_stake_position**: Every action answers with an error that says staking is closed and where the funds went.
+- **manage_sns_neuron**: Fails when SNS governance refuses the command. It used to answer with success and the error inside, so a proposal calling it passed even when nothing happened.
+- **Neuron sync**: Reads each neuron the canister already holds with `get_neuron` instead of listing the neurons of the canister's principal.
+- **Fresh installs**: A new install starts closed, with nothing to pay out.
+
+#### Removed
+
+- **Staking jobs**: Reward claiming, processing and allocation, the token price sync, the transfer of instant dissolve fees, the removal of empty positions and the proposal voting job.
+- **Methods**: `create_neuron`, `manual_allocate_rewards`, `manual_claim_rewards`, `set_apy_limit` and `set_dissolve_event_time`, and the test-only `_add_stake_mock`, `_set_position_withdraw_state` and `_set_token_usd_values`.
+- **ICRC-3 archive job**: It no longer starts. The canister keeps the blocks it has not archived, the payouts included, and the archive canister keeps the older ones.
+
+What stays in the canister after the closing (the instant dissolve fees, about 502 GLDT on 2026-12-15, and what is left in the pools beyond what positions were owed) can be moved by governance with `manual_token_transfer`.
+
 ### [1.0.19] - 2026-11-19
 
 #### Changed

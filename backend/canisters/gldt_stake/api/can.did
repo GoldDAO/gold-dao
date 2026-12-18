@@ -32,17 +32,16 @@ type ArchivedBlocks = record {
   args : vec GetBlocksRequest;
   callback : func (vec GetBlocksRequest) -> (GetBlocksResult) query;
 };
-type Args = record { amount : nat64 };
+type Args = record { starting_day : nat64; limit : opt nat64 };
 type Args_1 = record { starting_day : nat64; limit : opt nat64 };
-type Args_2 = record { starting_day : nat64; limit : opt nat64 };
-type Args_3 = record { skip : nat64; limit : nat64; neuron_id : text };
-type Args_4 = record {
+type Args_2 = record { skip : nat64; limit : nat64; neuron_id : text };
+type Args_3 = record {
   of_principal : opt principal;
   skip : nat64;
   limit : nat64;
 };
-type Args_5 = record { command : Command; neuron_id : blob };
-type Args_6 = variant { Upgrade : UpgradeArgs; Init : InitArgs };
+type Args_4 = record { command : Command; neuron_id : blob };
+type Args_5 = variant { Upgrade : UpgradeArgs; Init : InitArgs };
 type BlockWithId = record { id : nat; block : ICRC3Value };
 type BuildVersion = record { major : nat32; minor : nat32; patch : nat32 };
 type By = variant {
@@ -101,7 +100,6 @@ type ConsentMessageSpec = record {
   metadata : ConsentMessageMetadata;
   device_spec : opt DisplayMessageType;
 };
-type CreateNeuronError = variant { TransferError : text; InternalError : text };
 type DailyAnalytics = record {
   apy : float64;
   staked_gldt : nat;
@@ -192,7 +190,16 @@ type GetBlocksRequest = record { start : nat; length : nat };
 type GetBlocksResult = record {
   log_length : nat;
   blocks : vec BlockWithId;
+  archived_blocks : Vec;
+};
+type GetBlocksResult_1 = record {
+  log_length : nat;
+  blocks : vec BlockWithId;
   archived_blocks : vec ArchivedBlocks;
+};
+type HotkeyRemoval = variant {
+  Done : record { removed : vec principal };
+  Pending : record { last_error : opt text; removed : vec principal };
 };
 type ICRC3ArchiveInfo = record {
   end : nat;
@@ -334,6 +341,25 @@ type Operation = variant {
   IncreaseDissolveDelay : IncreaseDissolveDelay;
   SetDissolveTimestamp : SetDissolveTimestamp;
 };
+type Payout = record {
+  fee : nat;
+  status : PayoutStatus;
+  token : TokenSymbol;
+  owner : principal;
+  kind : PayoutKind;
+  owed : nat;
+  from_subaccount : blob;
+  ledger_id : principal;
+  created_at_time : nat64;
+  payable : nat;
+};
+type PayoutKind = variant { Stake; Reward };
+type PayoutStatus = variant {
+  Skipped : record { reason : text };
+  Paid : record { block_index : nat };
+  NeedsCheck : record { error : text };
+  Pending : record { last_error : opt text; attempts : nat32 };
+};
 type Proposal = record {
   url : text;
   title : text;
@@ -357,15 +383,19 @@ type Response = record {
 };
 type Response_1 = variant { Success : text; InternalError : text };
 type Result = variant { Ok : nat; Err : text };
-type Result_1 = variant { Ok : blob; Err : CreateNeuronError };
-type Result_2 = variant { Ok : ConsentInfo; Err : Icrc21Error };
-type Result_3 = variant {
+type Result_1 = variant { Ok : ConsentInfo; Err : Icrc21Error };
+type Result_2 = variant {
   Ok : StakePositionResponse;
   Err : ManageStakePositionError;
 };
-type Result_4 = variant { Ok; Err : text };
-type Result_5 = variant { Ok : nat; Err : GeneralError };
+type Result_3 = variant { Ok : nat; Err : GeneralError };
 type SetDissolveTimestamp = record { dissolve_timestamp_seconds : nat64 };
+type Shutdown = record {
+  hotkeys : HotkeyRemoval;
+  payouts : opt vec Payout;
+  started_at : nat64;
+  finished_at : opt nat64;
+};
 type Split = record { memo : nat64; amount_e8s : nat64 };
 type StakeMaturity = record { percentage_to_stake : opt nat32 };
 type StakePosition = record {
@@ -409,12 +439,36 @@ type TransferSnsTreasuryFunds = record {
   memo : opt nat64;
   amount_e8s : nat64;
 };
-type UpgradeArgs = record { version : BuildVersion; commit_hash : text };
+type UpgradeArgs = record {
+  authorized_principals : opt vec principal;
+  version : BuildVersion;
+  commit_hash : text;
+};
 type UpgradeSnsControlledCanister = record {
   new_canister_wasm : blob;
   mode : opt int32;
   canister_id : opt principal;
   canister_upgrade_arg : opt blob;
+};
+type Vec = vec record {
+  args : vec record { start : nat; length : nat };
+  callback : func (vec record { start : nat; length : nat }) -> (
+      record {
+        log_length : nat;
+        blocks : vec record {
+          id : nat;
+          block : variant {
+            Int : int;
+            Map : vec record { text; ICRC3Value };
+            Nat : nat;
+            Blob : blob;
+            Text : text;
+            Array : vec ICRC3Value;
+          };
+        };
+        archived_blocks : Vec;
+      },
+    ) query;
 };
 type VoteType = variant { SelfVote; FolloweeVote };
 type VotingRewardsParameters = record {
@@ -446,47 +500,50 @@ type WithdrawState = variant {
   NormalWithdraw : NormalWithdrawStatus;
   EarlyWithdraw : DissolveInstantlyStatus;
 };
-service : (Args_6) -> {
+service : (Args_5) -> {
   allocated_rewards_balance : (null) -> (vec record { TokenSymbol; Result });
   commit : () -> ();
-  create_neuron : (Args) -> (Result_1);
-  get_all_gldt_staked_history : (Args_1) -> (vec record { nat64; nat }) query;
-  get_all_rewards_history : (Args_1) -> (
+  get_all_gldt_staked_history : (Args) -> (vec record { nat64; nat }) query;
+  get_all_rewards_history : (Args) -> (
       vec record { nat64; vec record { TokenSymbol; nat } },
     ) query;
   get_all_stake_positions : () -> (
       vec record { principal; StakePosition },
     ) query;
   get_apy_overall : (null) -> (float64) query;
-  get_apy_timeseries : (Args_2) -> (vec record { nat64; float64 }) query;
+  get_apy_timeseries : (Args_1) -> (vec record { nat64; float64 }) query;
   get_config : (null) -> (Response) query;
-  get_daily_analytics : (Args_2) -> (
+  get_daily_analytics : (Args_1) -> (
       vec record { nat64; DailyAnalytics },
     ) query;
   get_neurons : (null) -> (vec Neuron) query;
   get_position : (principal) -> (opt StakePositionResponse) query;
-  get_proposal_votes_of_neuron : (Args_3) -> (
+  get_proposal_votes_of_neuron : (Args_2) -> (
       vec record { ProposalId; int32; VoteType },
     ) query;
+  // The payouts that close GLDT staking and their state.
+  get_shutdown_status : () -> (opt Shutdown) query;
   get_total_allocated_rewards : (null) -> (
       vec record { TokenSymbol; nat },
     ) query;
   get_total_staked : (null) -> (nat) query;
   icrc10_supported_standards : () -> (vec SupportedStandard) query;
   icrc21_canister_call_consent_message : (ConsentMessageRequest) -> (
-      Result_2,
+      Result_1,
     ) query;
   icrc3_get_archives : (null) -> (vec ICRC3ArchiveInfo) query;
-  icrc3_get_blocks : (vec GetBlocksRequest) -> (GetBlocksResult) query;
+  icrc3_get_blocks : (vec GetBlocksRequest) -> (GetBlocksResult_1) query;
   icrc3_get_properties : (null) -> (ICRC3Properties) query;
   icrc3_get_tip_certificate : (null) -> (ICRC3DataCertificate) query;
   icrc3_supported_block_types : (null) -> (vec SupportedBlockType) query;
-  list_all_positions : (Args_4) -> (vec StakePositionResponse) query;
-  manage_sns_neuron : (Args_5) -> (Response_1);
-  manage_stake_position : (ManageStakePositionArgs) -> (Result_3);
+  list_all_positions : (Args_3) -> (vec StakePositionResponse) query;
+  // Runs a command on one of the canister's neurons. Traps when the command fails, so a proposal
+  // that calls this method fails with it instead of reporting success.
+  manage_sns_neuron : (Args_4) -> (Response_1);
+  // GLDT staking is closed, so no action on a position is possible any more.
+  manage_stake_position : (ManageStakePositionArgs) -> (Result_2);
   processing_rewards_balance : (null) -> (vec record { TokenSymbol; Result });
-  set_apy_limit : (opt nat8) -> (Result_4);
   unallocated_rewards_balance : (null) -> (
-      vec record { TokenSymbol; Result_5 },
+      vec record { TokenSymbol; Result_3 },
     );
 }

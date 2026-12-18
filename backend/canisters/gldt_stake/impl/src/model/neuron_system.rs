@@ -1,10 +1,12 @@
 use crate::state::{mutate_state, read_state};
 use candid::Principal;
 use serde::{Deserialize, Serialize};
-use sns_governance_canister::types::{ListNeurons, Neuron};
+use sns_governance_canister::types::governance_error::ErrorType;
+use sns_governance_canister::types::{
+    get_neuron_response, GetNeuron, GetNeuronResponse, Neuron, NeuronId,
+};
 use tracing::error;
 use tracing::info;
-use utils::env::Environment;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct NeuronSystem {
@@ -39,67 +41,56 @@ impl AsMut<[Neuron]> for NeuronSystem {
     }
 }
 
-// Fetch all neurons from SNS governance canister
-async fn fetch_neurons(
+/// Reads a neuron the canister already holds. `Ok(None)` when governance no longer knows it.
+async fn fetch_neuron(
     sns_governance_canister_id: Principal,
-    canister_id: Principal,
-) -> Result<Vec<Neuron>, String> {
-    let limit = 100;
-
-    let mut args = ListNeurons {
-        limit,
-        start_page_at: None,
-        of_principal: Some(canister_id),
+    neuron_id: &NeuronId,
+) -> Result<Option<Neuron>, String> {
+    let args = GetNeuron {
+        neuron_id: Some(neuron_id.clone()),
     };
-
-    let mut continue_scanning = true;
-
-    let mut neurons = Vec::new();
-    while continue_scanning {
-        continue_scanning = false;
-
-        match sns_governance_canister_c2c_client::list_neurons(sns_governance_canister_id, &args)
-            .await
-        {
-            Ok(response) => {
-                let number_of_received_neurons = response.neurons.len();
-                if (number_of_received_neurons as u32) == limit {
-                    args.start_page_at = response.neurons.last().map_or_else(
-                        || {
-                            error!(
-                                "SYNC NEURONS :: Missing last neuron to continue iterating.
-                                This should not be possible as the limits are checked. Stopping loop here."
-                            );
-                            None
-                        },
-                        |n| {
-                            continue_scanning = true;
-                            n.id.clone()
-                        }
-                    );
-                }
-                neurons.extend(response.neurons);
-            }
-            Err(e) => {
-                error!("SYNC NEURONS :: Failed to obtain all neurons data {:?}", e);
-                return Err(format!("Failed to obtain all neurons data {:?}", e));
-            }
-        }
+    match sns_governance_canister_c2c_client::get_neuron(sns_governance_canister_id, &args).await {
+        Ok(GetNeuronResponse {
+            result: Some(get_neuron_response::Result::Neuron(neuron)),
+        }) => Ok(Some(neuron)),
+        Ok(GetNeuronResponse {
+            result: Some(get_neuron_response::Result::Error(error)),
+        }) if error.error_type == ErrorType::NotFound as i32 => Ok(None),
+        Ok(GetNeuronResponse {
+            result: Some(get_neuron_response::Result::Error(error)),
+        }) => Err(format!("get_neuron failed: {error:?}")),
+        Ok(GetNeuronResponse { result: None }) => Err("get_neuron returned nothing".to_string()),
+        Err(e) => Err(format!("get_neuron call failed: {e:?}")),
     }
-    Ok(neurons)
 }
 
+/// Refreshes the neurons the canister holds, one `get_neuron` call each, instead of listing
+/// the neurons of its principal.
 pub async fn sync_neurons() -> Result<(), String> {
     info!("SYNC NEURONS :: start");
-    let (this_canister_id, sns_governance_canister_id) = read_state(|s| {
+    let (sns_governance_canister_id, neuron_ids) = read_state(|s| {
         (
-            s.env.canister_id(),
             s.data.goldao_sns_governance_canister_id,
+            s.data
+                .neuron_system
+                .neurons
+                .iter()
+                .filter_map(|neuron| neuron.id.clone())
+                .collect::<Vec<NeuronId>>(),
         )
     });
 
-    // Error is handled in fetch_neurons
-    let neurons = fetch_neurons(sns_governance_canister_id, this_canister_id).await?;
+    let mut neurons = Vec::with_capacity(neuron_ids.len());
+    for neuron_id in &neuron_ids {
+        match fetch_neuron(sns_governance_canister_id, neuron_id).await {
+            Ok(Some(neuron)) => neurons.push(neuron),
+            Ok(None) => info!("SYNC NEURONS :: neuron {neuron_id} no longer exists, dropping it"),
+            Err(e) => {
+                error!("SYNC NEURONS :: {e}");
+                return Err(e);
+            }
+        }
+    }
 
     mutate_state(|s| s.data.neuron_system.set_neurons(neurons));
     info!("SYNC NEURONS :: neuron data synced successfully");
