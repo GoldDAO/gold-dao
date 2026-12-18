@@ -97,11 +97,20 @@ export default function Page () {
         GOLDAO neurons once a month.
       </p>
 
-      <h3>I still have GLDT staked in the Gold DAO app</h3>
+      <h3>I had GLDT staked in the Gold DAO app</h3>
       <p>
-        GLDT staking has been discontinued. You can claim the outstanding
-        rewards and withdraw your GLDT on the{' '}
-        <Ext href={links.appEarn}>Earn page</Ext> of the app.
+        GLDT staking has closed. The staking canister sent every position to
+        the account of its owner: the staked GLDT, including amounts that were
+        still dissolving or had dissolved without being withdrawn, and the
+        rewards that could be claimed, each less the ledger fee. A reward pool
+        that held less than the positions were owed was shared out in
+        proportion to what each position was owed.
+      </p>
+      <p>
+        There is nothing left to claim or withdraw. If a payout of yours is
+        not final yet, the <Ext href={links.appEarn}>Earn page</Ext> of the app
+        shows it, and it reaches your account without anything to do on your
+        side.
       </p>
     </DocsPage>
   )
