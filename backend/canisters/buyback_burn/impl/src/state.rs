@@ -1,13 +1,14 @@
 use crate::types::token_swaps::TokenSwaps;
 use crate::types::token_swaps::TokenSwapsMetrics;
 use crate::types::ExchangeJobs;
+use crate::types::PoolRecovery;
 use bity_ic_canister_state_macros::canister_state;
 use bity_ic_types::BuildVersion;
 use buyback_burn_api::exchange_job_config::ExchangeJobConfig;
 use buyback_burn_api::stake_icp_config::StakeIcpConfig;
 use candid::{CandidType, Principal};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use tracing::error;
 use types::{Cycles, TimestampMillis};
 use utils::env::{CanisterEnv, Environment};
@@ -45,6 +46,7 @@ impl RuntimeState {
             icp_swap_canister_id: self.data.icp_swap_canister_id,
             exchange_jobs: self.data.exchange_jobs.clone(),
             stake_icp_config: self.data.stake_icp_config.clone(),
+            pool_recoveries: self.data.pool_recoveries.clone(),
         }
     }
 }
@@ -62,6 +64,10 @@ pub struct Data {
     pub exchange_job_guards: BTreeSet<u128>,
 
     pub stake_icp_config: Option<StakeIcpConfig>,
+
+    // What the recovery job got back from each job's pool, by exchange job id.
+    #[serde(default)]
+    pub pool_recoveries: BTreeMap<u128, PoolRecovery>,
 }
 
 impl Data {
@@ -92,6 +98,7 @@ impl Data {
             exchange_jobs,
             exchange_job_guards: BTreeSet::new(),
             stake_icp_config,
+            pool_recoveries: BTreeMap::new(),
         }
     }
 }
@@ -104,6 +111,7 @@ pub struct Metrics {
     pub token_swaps_metrics: TokenSwapsMetrics,
     pub exchange_jobs: ExchangeJobs,
     pub stake_icp_config: Option<StakeIcpConfig>,
+    pub pool_recoveries: BTreeMap<u128, PoolRecovery>,
 }
 
 #[derive(CandidType, Deserialize, Serialize)]

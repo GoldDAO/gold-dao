@@ -32,6 +32,7 @@ use crate::state::take_state;
 use crate::state::RuntimeState;
 
 mod guards;
+mod inspect_message;
 mod jobs;
 mod lifecycle;
 mod memory;
