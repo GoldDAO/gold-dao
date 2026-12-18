@@ -11,9 +11,13 @@ use sns_governance_canister::types::Neuron;
 use std::{collections::HashMap, time::Duration};
 use types::CanisterWasm;
 
-/// Upgrades gldt_stake, waiting out the install_code rate limit: the replica throttles
-/// install_code on a canister that just ran a large one, and the allowance comes back over a few
-/// rounds.
+/// Upgrades gldt_stake the way the deploy script and SNS root do: stopped, so no call of the old
+/// code is still out. A response to such a call would run in the new code with a pointer into the
+/// old heap and can corrupt the new state. gldt_stake's timers keep HTTP outcalls open, so an
+/// upgrade of the running canister broke the next upgrade now and then.
+///
+/// It also waits out the install_code rate limit: the replica throttles install_code on a
+/// canister that just ran a large one, and the allowance comes back over a few rounds.
 pub fn upgrade_gldt_stake(
     pic: &PocketIc,
     canister_id: Principal,
@@ -21,6 +25,7 @@ pub fn upgrade_gldt_stake(
     wasm: &CanisterWasm,
     encoded_args: Vec<u8>,
 ) {
+    pic.stop_canister(canister_id, Some(controller)).unwrap();
     for _ in 0..200 {
         match pic.upgrade_canister(
             canister_id,
@@ -28,7 +33,10 @@ pub fn upgrade_gldt_stake(
             encoded_args.clone(),
             Some(controller),
         ) {
-            Ok(()) => return,
+            Ok(()) => {
+                pic.start_canister(canister_id, Some(controller)).unwrap();
+                return;
+            }
             Err(e) if e.error_code == ErrorCode::CanisterInstallCodeRateLimited => {
                 pic.advance_time(Duration::from_secs(1));
                 pic.tick();
