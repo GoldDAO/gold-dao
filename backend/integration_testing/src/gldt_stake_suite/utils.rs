@@ -2,10 +2,13 @@ use crate::client::icrc1::client::{balance_of, transfer};
 use crate::client::icrc1_icrc2_token::icrc2_approve;
 use crate::client::pocket::execute_update;
 use crate::utils::{random_principal, tick_n_blocks};
-use candid::{Nat, Principal};
+use candid::{encode_one, CandidType, Nat, Principal};
 use gldt_stake_api_canister::manage_stake_position;
 use gldt_stake_common::ledgers::GLDT_TX_FEE;
 use icrc_ledger_types::icrc1::account::Account;
+use pocket_ic::common::rest::{
+    CanisterHttpReject, CanisterHttpResponse, MockCanisterHttpResponse, RawEffectivePrincipal,
+};
 use pocket_ic::{ErrorCode, PocketIc};
 use sns_governance_canister::types::Neuron;
 use std::{collections::HashMap, time::Duration};
@@ -25,7 +28,7 @@ pub fn upgrade_gldt_stake(
     wasm: &CanisterWasm,
     encoded_args: Vec<u8>,
 ) {
-    pic.stop_canister(canister_id, Some(controller)).unwrap();
+    stop_answering_http_outcalls(pic, canister_id, controller);
     for _ in 0..200 {
         match pic.upgrade_canister(
             canister_id,
@@ -45,6 +48,47 @@ pub fn upgrade_gldt_stake(
         }
     }
     panic!("upgrade still rate limited after 200 rounds");
+}
+
+#[derive(CandidType)]
+struct CanisterIdRecord {
+    canister_id: Principal,
+}
+
+/// Stops the canister and answers its open HTTP outcalls meanwhile. A stopping canister waits for
+/// every outstanding call, and PocketIC answers an outcall only when a test mocks it or when
+/// simulated time runs past its timeout, so a plain stop_canister gives up after 100 rounds while
+/// gldt_stake's price fetches are open. Each outcall gets the reject the replica gives on a
+/// timeout (SYS_TRANSIENT), which gldt_stake handles with its fallback price.
+fn stop_answering_http_outcalls(pic: &PocketIc, canister_id: Principal, controller: Principal) {
+    let stop = pic
+        .submit_call_with_effective_principal(
+            Principal::management_canister(),
+            RawEffectivePrincipal::CanisterId(canister_id.as_slice().to_vec()),
+            controller,
+            "stop_canister",
+            encode_one(CanisterIdRecord { canister_id }).unwrap(),
+        )
+        .unwrap();
+    for _ in 0..200 {
+        if let Some(result) = pic.ingress_status(stop.clone()) {
+            result.unwrap();
+            return;
+        }
+        for request in pic.get_canister_http() {
+            pic.mock_canister_http_response(MockCanisterHttpResponse {
+                subnet_id: request.subnet_id,
+                request_id: request.request_id,
+                response: CanisterHttpResponse::CanisterHttpReject(CanisterHttpReject {
+                    reject_code: 2,
+                    message: "no HTTP outcalls in the integration tests".to_string(),
+                }),
+                additional_responses: vec![],
+            });
+        }
+        pic.tick();
+    }
+    panic!("gldt_stake did not stop after 200 rounds");
 }
 
 /// Gives a new principal `amount` of staked GLDT on gldt_stake 1.0.19 built with the inttest
