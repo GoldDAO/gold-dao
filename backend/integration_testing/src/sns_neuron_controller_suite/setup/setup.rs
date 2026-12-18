@@ -1,9 +1,12 @@
+use crate::client::sns_neuron_controller::update_managed_neurons;
 use crate::sns_neuron_controller_suite::setup::setup_ledger::setup_ledgers;
 use crate::sns_neuron_controller_suite::setup::setup_rewards::setup_rewards_canister;
 use crate::sns_neuron_controller_suite::setup::setup_sns_neuron_controller::setup_sns_neuron_controller_canister;
 use crate::sns_neuron_controller_suite::setup::*;
 use crate::sns_test_env::sns_test_env::SnsTestEnv;
-use crate::sns_test_env::utils::generate_neuron_data;
+use crate::sns_test_env::utils::{
+    create_neuron, create_neuron_permissions, generate_neuron_data, neuron_id_from_number,
+};
 use crate::utils::random_principal;
 use crate::utils::tick_n_blocks;
 use bity_ic_types::BuildVersion;
@@ -13,9 +16,10 @@ use candid::Principal;
 use icrc_ledger_types::icrc1::account::Account;
 use pocket_ic::PocketIc;
 use pocket_ic::PocketIcBuilder;
-use sns_governance_canister::types::Neuron;
+use sns_governance_canister::types::{Neuron, NeuronId};
 use sns_neuron_controller_api_canister::init::OgyManagerConfig;
 use sns_neuron_controller_api_canister::init::WtnManagerConfig;
+use sns_neuron_controller_api_canister::neuron_type::NeuronType;
 use sns_neuron_controller_api_canister::Args;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -61,7 +65,13 @@ pub struct SNCTestEnvBuilder {
     // Marker to check whether the neuron data needs to be pre-generated
     with_neuron_data: bool,
     with_other_user_neuron_data: bool,
+    // Number of OGY neurons of other owners that list the controller canister as an
+    // additional principal. The controller canister does not manage them.
+    foreign_ogy_neurons: usize,
 }
+
+/// Index of the first foreign OGY neuron in `ogy_neuron_data`.
+pub const FOREIGN_OGY_NEURON_START: usize = 1_000;
 
 impl Default for SNCTestEnvBuilder {
     fn default() -> Self {
@@ -75,8 +85,13 @@ impl Default for SNCTestEnvBuilder {
             ledger_fees: HashMap::new(),
             with_neuron_data: false,
             with_other_user_neuron_data: false,
+            foreign_ogy_neurons: 0,
         }
     }
+}
+
+fn neuron_ids(neuron_data: &HashMap<usize, Neuron>) -> Vec<NeuronId> {
+    neuron_data.values().filter_map(|n| n.id.clone()).collect()
 }
 
 impl SNCTestEnvBuilder {
@@ -96,6 +111,11 @@ impl SNCTestEnvBuilder {
 
     pub fn with_other_user_neuron_data(mut self) -> Self {
         self.with_other_user_neuron_data = true;
+        self
+    }
+
+    pub fn with_foreign_ogy_neurons(mut self, n: usize) -> Self {
+        self.foreign_ogy_neurons = n;
         self
     }
 
@@ -134,6 +154,18 @@ impl SNCTestEnvBuilder {
         if self.with_neuron_data == true {
             (ogy_neuron_data, _) =
                 generate_neuron_data(0, 1, 1, &vec![self.sns_neuron_controller_id]);
+        }
+        let managed_ogy_neuron_ids = neuron_ids(&ogy_neuron_data);
+        for index in FOREIGN_OGY_NEURON_START..FOREIGN_OGY_NEURON_START + self.foreign_ogy_neurons {
+            // Owned by someone else, who added the controller canister as a principal.
+            let mut permissions = create_neuron_permissions(Some(&random_principal()));
+            permissions.extend(create_neuron_permissions(Some(
+                &self.sns_neuron_controller_id,
+            )));
+            ogy_neuron_data.insert(
+                index,
+                create_neuron(neuron_id_from_number(index), 1, permissions),
+            );
         }
 
         let mut wtn_neuron_data = HashMap::new();
@@ -212,6 +244,30 @@ impl SNCTestEnvBuilder {
         );
 
         println!("snc_canister_id: {}", snc_canister_id);
+
+        // The controller canister only handles neurons governance registered with it.
+        for (neuron_type, ids) in [
+            (NeuronType::OGY, managed_ogy_neuron_ids),
+            (NeuronType::WTN, neuron_ids(&wtn_neuron_data)),
+        ] {
+            if ids.is_empty() {
+                continue;
+            }
+            let response = update_managed_neurons(
+                &pic,
+                self.controller,
+                snc_canister_id,
+                &sns_neuron_controller_api_canister::update_managed_neurons::Args {
+                    neuron_type,
+                    add: ids,
+                    remove: vec![],
+                },
+            );
+            assert!(matches!(
+                response,
+                sns_neuron_controller_api_canister::update_managed_neurons::Response::Success(_)
+            ));
+        }
 
         pic.advance_time(Duration::from_secs(100));
         tick_n_blocks(&pic, 50);

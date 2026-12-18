@@ -7,8 +7,10 @@ use icrc_ledger_types::icrc1::{
 use sns_governance_canister::types::manage_neuron::Command;
 use sns_governance_canister::types::ManageNeuron;
 use sns_governance_canister::types::{
-    manage_neuron::DisburseMaturity, manage_neuron_response, ListNeurons, Neuron,
+    get_neuron_response, manage_neuron::DisburseMaturity, manage_neuron_response, GetNeuron,
+    Neuron, NeuronId,
 };
+use std::collections::BTreeSet;
 use tracing::debug;
 use tracing::{error, info, trace};
 use types::SnsNeuronId;
@@ -38,61 +40,41 @@ pub async fn transfer_token(
     }
 }
 
-// Fetch all neurons from SNS governance canister
+/// Fetches `neuron_ids` from the SNS governance canister, one `get_neuron` call each.
+///
+/// Not `list_neurons(of_principal)`: that returns at most 100 neurons, ignores
+/// `start_page_at`, and also lists neurons of other owners who added this canister as a
+/// principal. A neuron SNS governance answers with an error for is left out (and logged);
+/// a failed call fails the whole fetch, so the caller keeps the neurons it had.
 pub async fn fetch_neurons(
     sns_governance_canister_id: Principal,
-    canister_id: Principal,
-    is_test_mode: bool,
+    neuron_ids: &BTreeSet<NeuronId>,
 ) -> Result<Vec<Neuron>, String> {
-    let limit = 100;
+    let mut neurons = Vec::with_capacity(neuron_ids.len());
+    for neuron_id in neuron_ids {
+        debug!("Fetching neuron {neuron_id}");
+        let response = sns_governance_canister_c2c_client::get_neuron(
+            sns_governance_canister_id,
+            &GetNeuron {
+                neuron_id: Some(neuron_id.clone()),
+            },
+        )
+        .await
+        .map_err(|e| {
+            let error_message = format!("Failed to fetch neuron {neuron_id}: {e:?}");
+            error!("{error_message}");
+            error_message
+        })?;
 
-    let mut args = ListNeurons {
-        limit,
-        start_page_at: None,
-        of_principal: Some(canister_id),
-    };
-
-    let mut number_of_scanned_neurons = 0;
-    let mut continue_scanning = true;
-
-    let mut neurons = Vec::new();
-    while continue_scanning {
-        continue_scanning = false;
-        debug!("Fetching neuron data");
-
-        // NOTE: the reason why we need a loop here is that list_neurons can only return 100 neurons
-        // at a time. In fact, I'm not sure that we would exceed the limit in any case, but it's
-        // better to future proof it in case if it works that way.
-        match sns_governance_canister_c2c_client::list_neurons(sns_governance_canister_id, &args)
-            .await
-        {
-            Ok(response) => {
-                let number_of_received_neurons = response.neurons.len();
-                if (number_of_received_neurons as u32) == limit {
-                    args.start_page_at = response.neurons.last().map_or_else(
-                        || {
-                            error!(
-                                "Missing last neuron to continue iterating.
-                                This should not be possible as the limits are checked. Stopping loop here."
-                            );
-                            None
-                        },
-                        |n| {
-                            continue_scanning = true;
-                            if is_test_mode && number_of_scanned_neurons == 400 {
-                                continue_scanning = false;
-                            }
-                            n.id.clone()
-                        }
-                    );
-                }
-                neurons.extend(response.neurons);
-                number_of_scanned_neurons += number_of_received_neurons;
-            }
-            Err(e) => {
-                error!("Failed to obtain all neurons data {:?}", e);
-                return Err(format!("Failed to obtain all neurons data {:?}", e));
-            }
+        match response.result {
+            Some(get_neuron_response::Result::Neuron(neuron)) => neurons.push(neuron),
+            Some(get_neuron_response::Result::Error(e)) => error!(
+                "SNS governance {sns_governance_canister_id} returned an error for managed neuron {neuron_id}: {}",
+                e.error_message
+            ),
+            None => error!(
+                "SNS governance {sns_governance_canister_id} returned nothing for managed neuron {neuron_id}"
+            ),
         }
     }
     Ok(neurons)
@@ -131,7 +113,13 @@ pub async fn distribute_rewards(sns_ledger_canister_id: Principal) -> Result<(),
 
     let fee = icrc_ledger_canister_c2c_client::icrc1_fee(sns_ledger_canister_id)
         .await
-        .unwrap();
+        .map_err(|e| {
+            let error_message = format!(
+                "Failed to fetch the fee of ledger canister id {sns_ledger_canister_id}: {e:?}"
+            );
+            error!("{error_message}");
+            error_message
+        })?;
     // Transfer all the tokens to sns_rewards to be distributed
     match icrc_ledger_canister_c2c_client::icrc1_balance_of(
         sns_ledger_canister_id,
@@ -142,6 +130,10 @@ pub async fn distribute_rewards(sns_ledger_canister_id: Principal) -> Result<(),
     )
     .await
     {
+        Ok(balance) if balance <= fee => {
+            info!("Nothing to transfer: the balance of {balance} does not cover the fee of {fee}");
+            Ok(())
+        }
         Ok(balance) => {
             match transfer_token(
                 [0; 32],

@@ -7,6 +7,7 @@ use futures::future::join_all;
 use icrc_ledger_types::icrc1::account::Account;
 use serde::{Deserialize, Serialize};
 use sns_governance_canister::types::{Neuron, NeuronId};
+use std::collections::BTreeSet;
 use tracing::{error, info};
 use types::CanisterId;
 
@@ -17,6 +18,9 @@ pub struct OgyManager {
     pub ogy_sns_rewards_canister_id: CanisterId,
     pub neurons: Neurons,
     pub ogy_rewards_threshold: Nat,
+    /// The neurons the jobs fetch and claim rewards for. See `NeuronConfig`.
+    #[serde(default)]
+    pub managed_neuron_ids: BTreeSet<NeuronId>,
 }
 
 impl Default for OgyManager {
@@ -30,6 +34,7 @@ impl Default for OgyManager {
                 .unwrap(),
             neurons: Neurons::default(),
             ogy_rewards_threshold: Nat::from(10_000_000_000_000_u64), // 100_000 OGY
+            managed_neuron_ids: BTreeSet::new(),
         }
     }
 }
@@ -46,6 +51,9 @@ impl NeuronConfig for OgyManager {
     }
     fn get_neurons_mut(&mut self) -> &mut Neurons {
         &mut self.neurons
+    }
+    fn get_managed_neuron_ids(&self) -> &BTreeSet<NeuronId> {
+        &self.managed_neuron_ids
     }
 }
 
@@ -227,6 +235,7 @@ impl From<OgyManagerConfig> for OgyManager {
             ogy_sns_rewards_canister_id: config.ogy_sns_rewards_canister_id,
             neurons: Neurons::default(), // Initializes an empty neuron map
             ogy_rewards_threshold: config.ogy_rewards_threshold,
+            managed_neuron_ids: BTreeSet::new(),
         }
     }
 }
