@@ -5,7 +5,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
-### [unreleased]
+### [1.4.0] - 2026-12-18
+
+#### Added
+
+- **Fund recovery job**: Runs one minute after an upgrade and then every six hours. Per exchange job it gets back what sits in the pool's subaccount for this canister (withdrawMistransferBalance), withdraws what the pool credited and nobody withdrew, and puts inputs back into the job's source subaccount. A pool that refuses is tried again at the next round, and a round that finds another job running tries again after five minutes, at most three times. The metrics show what was recovered per job.
+- **recover_stranded_funds**: Governance method (with recover_stranded_funds_validate) that runs a recovery round at once, for some or all exchange jobs.
+- **Slippage per job**: max_slippage_bps in the exchange job config and in update_exchange_config, 1% by default and at most 10%.
+- **MinBuyRatioE8s constraint**: A price floor with eight decimals, for pairs where a whole number ratio is too coarse (ICP to GLDT).
+
+#### Changed
+
+- **Staging authorized principals**: Staging and local installs put the key that runs the deploy on the list instead of the fixed staging key `465sx`.
+- **Price floor of a swap**: amountOutMinimum is the highest of the floor set by the job's price constraints, the quote less the job's slippage and min_amount. A job without a price constraint (MinBuyRatio, MinBuyRatioE8s or MaxSellRatio) does not swap.
+- **Deposits**: A swap approves the pool for the deposit (ICRC-2, expiring after 10 minutes) and calls depositFrom, instead of transferring the input into the pool's subaccount. A deposit that fails leaves the input in the canister's own accounts, and an input that was not swapped goes back to the job's source subaccount.
+- **Pool checks**: A job swaps only when its pool is in Normal mode and available, and when none of its earlier swaps has funds still to recover.
+- **Calls to the pools**: Use bounded wait (120 s). A call whose outcome is unknown is settled from the pool's balances.
+- **Schedules**: Whether a job runs on its own timer is stored per job (own_timer), so adding a constraint to the GLDT job does not move it into the timer shared with the other jobs.
+- **update_exchange_config**: Applies constraints, which it ignored before.
+- **remove_exchange_jobs**: Refuses a job that still has funds to recover.
+- **Ingress calls**: canister_inspect_message turns away ingress calls to the governance methods from callers that are not authorized. The methods keep their guard.
+
+#### Fixed
+
+- **Swap history**: post_upgrade moved every active swap to the history, also swaps whose funds were still in a pool. Only settled swaps go to the history now.
+- **Swap records**: Error texts from other canisters are cut, so a record always fits the stable history.
+- **Concurrent jobs**: One job at a time moves funds (swaps, staking ICP and the recovery job), the guard is held for the whole run, and swap records are updated field by field after each call.
 
 ### [1.3.1] - 2026-06-20
 

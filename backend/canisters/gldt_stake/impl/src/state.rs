@@ -2,6 +2,7 @@ use crate::model::allocated_rewards_pool::AllocatedRewardsPool;
 use crate::model::allocated_rewards_pool::AllocatedRewardsPoolMetrics;
 use crate::model::analytics_system::AnalyticsSystem;
 use crate::model::processing_rewards_pool::ProcessingRewardsPool;
+use gldt_stake_common::shutdown::Shutdown;
 use crate::model::unallocated_rewards_pool::*;
 use bity_ic_canister_state_macros::canister_state;
 use bity_ic_icrc3::transaction::TransactionType;
@@ -163,6 +164,10 @@ pub struct Data {
     // cron job related
     pub reward_claim_interval: Option<TimeInterval>,
     pub allocate_rewards_interval: Option<TimeInterval>,
+
+    /// Closing of GLDT staking, see model/shutdown.rs. Absent in the state of earlier versions.
+    #[serde(default)]
+    pub shutdown: Option<Shutdown>,
 }
 
 impl Default for Data {
@@ -191,6 +196,7 @@ impl Default for Data {
             principal_guards: BTreeSet::new(),
             proposal_system: ProposalSystem::default(),
             analytics_system: AnalyticsSystem::default(),
+            shutdown: None,
         }
     }
 }

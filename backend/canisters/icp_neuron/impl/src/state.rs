@@ -143,6 +143,10 @@ pub struct Data {
     pub rewards_recipients: RewardsRecipientList,
     pub outstanding_payments: OutstandingPaymentsList,
     pub cycle_management_account: Vec<AccountIdentifier>,
+    /// Set while a run of the neuron processing job is in progress, see `jobs::process_neurons::RunGuard`.
+    /// Never persisted, so an upgrade can't leave it set.
+    #[serde(skip)]
+    pub process_neurons_running: bool,
 }
 
 impl Default for Data {
@@ -162,6 +166,7 @@ impl Data {
             icp_ledger_canister_id: ICP_LEDGER_CANISTER_ID,
             outstanding_payments: OutstandingPaymentsList::default(),
             cycle_management_account: Vec::new(),
+            process_neurons_running: false,
         }
     }
 

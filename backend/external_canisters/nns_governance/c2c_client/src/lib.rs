@@ -2,6 +2,7 @@ use bity_ic_canister_client::generate_candid_c2c_call;
 use nns_governance_canister::*;
 
 // Queries
+generate_candid_c2c_call!(get_neuron_info);
 generate_candid_c2c_call!(list_neurons);
 generate_candid_c2c_call!(list_proposals);
 

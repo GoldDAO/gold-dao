@@ -5,7 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Versions
 
-### [unreleased]
+### [1.0.6] - 2026-12-18
+
+#### Changed
+
+- **Production authorized principals**: A production reinstall sets the principals that may call `update_gld_dashboard_maintenance_mode` to Gold DAO SNS governance (`tr3th`) and `wmy6h`. The production deployment key `2we4k` is no longer on it. The list is set at install only, so this needs a release tagged `management-vX.Y.Z-reinstall`; the maintenance flag starts as false again. Staging and local reinstalls put the key that runs the deploy on the list instead of the fixed staging key `465sx`.
 
 ### [1.0.5] - 2025-07-18
 

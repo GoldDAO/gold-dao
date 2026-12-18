@@ -1,9 +1,10 @@
 use super::init_canister;
 use crate::state::init_icrc3;
-use crate::state::start_default_archive_job;
 use crate::state::{Data, RuntimeState};
+use bity_ic_canister_time::timestamp_millis;
 use candid::Nat;
 pub use gldt_stake_api_canister::Args;
+use gldt_stake_common::shutdown::Shutdown;
 use ic_cdk_macros::init;
 use tracing::info;
 use types::TokenSymbol;
@@ -57,11 +58,13 @@ fn init(args: Args) {
                         .add_to_reward_history(token_symbol, Nat::from(0u64));
                 });
 
+            // GLDT staking is closed; a new install starts closed, with nothing to pay out.
+            data.shutdown = Some(Shutdown::new(timestamp_millis()));
+
             let runtime_state = RuntimeState::new(env, data);
 
             init_canister(runtime_state);
             init_icrc3(init_args.icrc3_config);
-            start_default_archive_job();
 
             info!("Init complete.")
         }

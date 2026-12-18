@@ -522,8 +522,6 @@ checksum = "46c5e41b57b8bba42a04676d81cb89e9ee8e859a1a66f80a5a72e1cb76b34d43"
 name = "buyback_burn"
 version = "0.1.0"
 dependencies = [
- "anyhow",
- "async-trait",
  "bity-ic-canister-logger",
  "bity-ic-canister-state-macros",
  "bity-ic-canister-time",
@@ -2000,6 +1998,7 @@ name = "icp_neuron_common"
 version = "0.1.0"
 dependencies = [
  "bity-ic-ledger-utils",
+ "bity-ic-serializer",
  "candid",
  "icrc-ledger-types",
  "nns_governance_canister",
@@ -2013,12 +2012,10 @@ dependencies = [
 name = "icpswap_client"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "candid",
  "ic-cdk",
  "ic-ledger-types",
  "icpswap_swap_pool_canister",
- "icpswap_swap_pool_canister_c2c_client",
  "icrc-ledger-types",
  "serde",
  "types",
@@ -2030,14 +2027,6 @@ version = "0.1.0"
 dependencies = [
  "candid",
  "serde",
-]
-
-[[package]]
-name = "icpswap_swap_pool_canister_c2c_client"
-version = "0.1.0"
-dependencies = [
- "bity-ic-canister-client",
- "icpswap_swap_pool_canister",
 ]
 
 [[package]]

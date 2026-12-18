@@ -43,9 +43,11 @@ impl From<RuntimeStateV0> for RuntimeState {
                             .ogy_sns_rewards_canister_id,
                         neurons: old_state.data.neuron_managers.ogy.neurons,
                         ogy_rewards_threshold: Nat::from(100_000_000 * 1_000_000_u64), // 1_000_000 OGY
+                        managed_neuron_ids: Default::default(),
                     },
                     wtn: WtnManager::default(),
                 },
+                managed_neurons_initialized: false,
             },
         }
     }

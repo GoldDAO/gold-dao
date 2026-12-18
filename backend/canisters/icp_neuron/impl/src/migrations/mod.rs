@@ -38,6 +38,7 @@ impl From<RuntimeStateV0> for RuntimeState {
                 rewards_recipients: old_state.data.rewards_recipients,
                 outstanding_payments: old_state.data.outstanding_payments,
                 cycle_management_account,
+                process_neurons_running: false,
             },
         }
     }

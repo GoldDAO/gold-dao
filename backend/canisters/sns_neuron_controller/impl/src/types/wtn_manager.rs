@@ -9,6 +9,8 @@ use candid::Nat;
 use candid::Principal;
 use serde::{Deserialize, Serialize};
 use sns_governance_canister::types::Account;
+use sns_governance_canister::types::NeuronId;
+use std::collections::BTreeSet;
 use types::CanisterId;
 
 #[derive(CandidType, Serialize, Deserialize, Clone)]
@@ -19,6 +21,9 @@ pub struct WtnManager {
     pub icp_ledger: Principal,
     pub icp_rewards_threshold: Nat,
     pub wtn_rewards_threshold: Nat,
+    /// The neurons the jobs fetch and disburse maturity of. See `NeuronConfig`.
+    #[serde(default)]
+    pub managed_neuron_ids: BTreeSet<NeuronId>,
 }
 
 impl Default for WtnManager {
@@ -32,6 +37,7 @@ impl Default for WtnManager {
             icp_ledger: Principal::from_text("ryjl3-tyaaa-aaaaa-aaaba-cai").unwrap(),
             icp_rewards_threshold: Nat::from(10_000_000_000_u64), // 100 ICP
             wtn_rewards_threshold: Nat::from(1_000_000_000_000_u64), // 10'000 WTN
+            managed_neuron_ids: BTreeSet::new(),
         }
     }
 }
@@ -48,6 +54,9 @@ impl NeuronConfig for WtnManager {
     }
     fn get_neurons_mut(&mut self) -> &mut Neurons {
         &mut self.neurons
+    }
+    fn get_managed_neuron_ids(&self) -> &BTreeSet<NeuronId> {
+        &self.managed_neuron_ids
     }
 }
 
@@ -84,6 +93,7 @@ impl From<WtnManagerConfig> for WtnManager {
             icp_ledger: config.icp_ledger,
             icp_rewards_threshold: config.icp_rewards_threshold,
             wtn_rewards_threshold: config.wtn_rewards_threshold,
+            managed_neuron_ids: BTreeSet::new(),
         }
     }
 }

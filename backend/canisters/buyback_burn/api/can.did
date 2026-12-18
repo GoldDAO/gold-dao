@@ -1,5 +1,5 @@
 type Account = record { owner : principal; subaccount : opt blob };
-type Args = record { exchange_configs : vec nat };
+type Args = record { exchange_job_ids : opt vec nat };
 type Args_1 = record {
   destination_account : opt opt Account;
   source_subaccount : opt opt blob;
@@ -8,6 +8,7 @@ type Args_1 = record {
   exchange_job_id : nat;
   job_interval_ms : opt nat64;
   rate_per_interval : opt nat64;
+  max_slippage_bps : opt nat32;
   max_amount : opt opt Tokens;
 };
 type Args_2 = record { config : opt StakeIcpConfig };
@@ -24,8 +25,10 @@ type ExchangeJobConfig = record {
   rate_per_interval : nat64;
   exchange : ExchangeConfig;
   token_to_buy : TokenSymbol;
+  max_slippage_bps : opt nat32;
   max_amount : opt Tokens;
   token_to_sell : TokenSymbol;
+  own_timer : opt bool;
 };
 type ICPSwapConfig = record {
   zero_for_one : bool;
@@ -46,15 +49,14 @@ type PostTransferAction = variant {
     governance_canister_id : principal;
   };
 };
-type Response = variant { Success };
+type Response = variant { Started };
 type Response_1 = variant { Success; InvalidBurnRate };
 type Response_2 = variant { ValidationError : text; Success };
-type Result = variant { Ok : Account; Err : text };
-type Result_1 = variant { Ok; Err : text };
+type Result = variant { Ok : nat64; Err : text };
+type Result_1 = variant { Ok : Account; Err : text };
 type Result_2 = variant { Ok : nat; Err : text };
-type Result_3 = variant { Ok : Result_2; Err : text };
-type Result_4 = variant { Ok : nat64; Err : text };
-type Result_5 = variant { Ok : text; Err : text };
+type Result_3 = variant { Ok; Err : text };
+type Result_4 = variant { Ok : Result_2; Err : text };
 type StakeIcpConfig = record {
   destination_account : Account;
   min_amount : nat64;
@@ -66,20 +68,26 @@ type SupportedStandard = record { url : text; name : text };
 type SwapConstraint = variant {
   MaxBuyRatio : nat64;
   MinSellRatio : nat64;
+  MinBuyRatioE8s : nat64;
   MinBuyRatio : nat64;
   MaxSellRatio : nat64;
 };
 type TokenSwap = record {
+  funding_transfer : opt Result;
   started : nat64;
-  deposit_account : opt Result;
+  deposit_account : opt Result_1;
   swap_client_id : nat;
+  approve : opt Result;
   swap_id : nat;
   is_archived : bool;
-  notified_dex_at : opt Result_1;
+  returned_to_source : opt Result_2;
+  notified_dex_at : opt Result_3;
   withdrawn_from_dex_at : opt Result_2;
-  amount_swapped : opt Result_3;
+  amount_swapped : opt Result_4;
+  recovered_at : opt Result;
   success : opt bool;
-  transfer : opt Result_4;
+  amount_in : opt nat;
+  transfer : opt Result;
 };
 type TokenSymbol = variant { ICP; OGY; WTN; GOLDAO; GLDT };
 type Tokens = record { e8s : nat64 };
@@ -88,8 +96,9 @@ service : (Args_3) -> {
   get_active_swaps : () -> (vec record { nat; TokenSwap }) query;
   get_swap : (nat) -> (opt TokenSwap) query;
   icrc10_supported_standards : () -> (vec SupportedStandard) query;
-  remove_exchange_jobs : (Args) -> (Response);
-  remove_exchange_jobs_validate : (Args) -> (Result_5) query;
+  // Runs a recovery round now instead of at the next interval of the recovery
+  // job. It runs in the background; the metrics show the outcome per job.
+  recover_stranded_funds : (Args) -> (Response);
   update_exchange_config : (Args_1) -> (Response_1);
   update_stake_icp_config : (Args_2) -> (Response_2);
 }

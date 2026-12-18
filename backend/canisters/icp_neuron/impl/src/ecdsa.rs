@@ -80,7 +80,21 @@ pub async fn make_canister_call_via_ecdsa(request: CanisterEcdsaRequest) -> Resu
     .await
     .map_err(|error| format!("Failed to make http request: {error:?}"))?;
 
-    Ok(String::from_utf8(response.body).unwrap())
+    interpret_call_response(response.status, response.body)
+}
+
+/// The `/api/v2/canister/{id}/call` endpoint answers 202 Accepted when the IC has accepted the
+/// signed message for execution. That is all it says: the message may still fail or not be
+/// executed at all. Any other status means the message was not accepted.
+fn interpret_call_response(status: candid::Nat, body: Vec<u8>) -> Result<String, String> {
+    let body = String::from_utf8_lossy(&body).into_owned();
+    if status == candid::Nat::from(202u16) {
+        Ok(body)
+    } else {
+        Err(format!(
+            "The call was not accepted (HTTP status {status}): {body}"
+        ))
+    }
 }
 
 async fn sign_envelope(
@@ -149,4 +163,31 @@ struct Envelope {
 getrandom::register_custom_getrandom!(always_fail);
 pub fn always_fail(_buf: &mut [u8]) -> Result<(), getrandom::Error> {
     Err(getrandom::Error::UNSUPPORTED)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::interpret_call_response;
+    use candid::Nat;
+
+    #[test]
+    fn only_202_means_accepted() {
+        assert_eq!(
+            interpret_call_response(Nat::from(202u16), vec![]),
+            Ok(String::new())
+        );
+        for status in [200u16, 400, 403, 429, 500, 503] {
+            let result = interpret_call_response(Nat::from(status), b"some error".to_vec());
+            let error = result.expect_err("only 202 is accepted");
+            assert!(error.contains(&status.to_string()), "{error}");
+            assert!(error.contains("some error"), "{error}");
+        }
+    }
+
+    #[test]
+    fn body_that_is_not_utf8_is_no_trap() {
+        let result = interpret_call_response(Nat::from(400u16), vec![0xff, 0xfe, b'x']);
+        assert!(result.unwrap_err().contains('x'));
+        assert!(interpret_call_response(Nat::from(202u16), vec![0xff]).is_ok());
+    }
 }

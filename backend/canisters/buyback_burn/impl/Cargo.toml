@@ -38,8 +38,6 @@ types = { path = "../../../libraries/types" }
 utils = { path = "../../../libraries/utils" }
 futures = { workspace = true }
 icrc-ledger-types = { workspace = true }
-async-trait = { workspace = true }
 http_request = { path = '../../../libraries/http_request' }
 enum_dispatch = { workspace = true }
-anyhow = { workspace = true }
 bity-ic-types = { workspace = true }

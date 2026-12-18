@@ -10,7 +10,8 @@ if [[ $REINSTALL == "reinstall" ]]; then
 
   if [[ $NETWORK =~ ^(local|staging)$ ]]; then
     TESTMODE=true
-    AUTHORIZED_PRINCIPAL=465sx-szz6o-idcax-nrjhv-hprrp-qqx5e-7mqwr-wadib-uo7ap-lofbe-dae
+    # the key that runs this deploy (in CI the PEM_FILE_STAGING key)
+    AUTHORIZED_PRINCIPAL=$(dfx identity get-principal)
     # 4 hours
     BUYBACK_INTERVAL_IN_SECS=$((4 * 3600))
 

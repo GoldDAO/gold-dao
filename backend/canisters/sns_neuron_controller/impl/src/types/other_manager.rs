@@ -9,6 +9,8 @@ use candid::Nat;
 use candid::Principal;
 use serde::{Deserialize, Serialize};
 use sns_governance_canister::types::Account;
+use sns_governance_canister::types::NeuronId;
+use std::collections::BTreeSet;
 use types::CanisterId;
 
 #[derive(CandidType, Serialize, Deserialize, Clone)]
@@ -18,6 +20,8 @@ pub struct OtherManager {
     pub rewards_threshold: Nat,
     pub rewards_destination: Principal,
     pub neurons: Neurons,
+    #[serde(default)]
+    pub managed_neuron_ids: BTreeSet<NeuronId>,
 }
 
 impl OtherManager {
@@ -33,6 +37,7 @@ impl OtherManager {
             rewards_threshold,
             rewards_destination,
             neurons: Neurons::default(),
+            managed_neuron_ids: BTreeSet::new(),
         }
     }
 }
@@ -49,6 +54,9 @@ impl NeuronConfig for OtherManager {
     }
     fn get_neurons_mut(&mut self) -> &mut Neurons {
         &mut self.neurons
+    }
+    fn get_managed_neuron_ids(&self) -> &BTreeSet<NeuronId> {
+        &self.managed_neuron_ids
     }
 }
 

@@ -1,10 +1,11 @@
 use crate::state::{mutate_state, read_state};
-use crate::types::neuron_manager::NeuronManager;
 use crate::types::neuron_manager::NeuronRewardsManager;
+use crate::types::neuron_manager::{NeuronConfig, NeuronManager};
 use crate::types::OgyManager;
 use crate::utils::retry_with_attempts;
 use bity_ic_canister_time::{run_now_then_interval, DAY_IN_MS};
 use bity_ic_canister_tracing_macros::trace;
+use sns_neuron_controller_api_canister::neuron_type::NeuronType;
 use std::time::Duration;
 use tracing::error;
 use types::Milliseconds;
@@ -46,6 +47,17 @@ async fn fetch_and_process_ogy_neurons(ogy_neuron_manager: &mut OgyManager) -> R
             err.to_string()
         })?;
 
+    // Write back the fetched neurons only, never the whole manager: config and managed
+    // neurons may have changed while the job was waiting.
+    let fetched = ogy_neuron_manager.get_neurons().clone();
+    let neurons = mutate_state(|s| {
+        let now = s.env.now();
+        s.data
+            .neuron_managers
+            .store_fetched_neurons(&NeuronType::OGY, fetched, now)
+    });
+    *ogy_neuron_manager.get_neurons_mut() = neurons;
+
     let ogy_rewards_threshold =
         read_state(|state| state.data.neuron_managers.ogy.ogy_rewards_threshold.clone());
     let available_rewards = ogy_neuron_manager.get_available_rewards().await;
@@ -55,11 +67,6 @@ async fn fetch_and_process_ogy_neurons(ogy_neuron_manager: &mut OgyManager) -> R
     {
         let _ = ogy_neuron_manager.distribute_rewards().await;
     }
-
-    mutate_state(|s| {
-        s.data.neuron_managers.ogy = ogy_neuron_manager.clone();
-        s.data.neuron_managers.now = s.env.now();
-    });
 
     Ok(())
 }

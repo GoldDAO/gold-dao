@@ -6,7 +6,9 @@ pub use gldt_stake_api_canister::manage_sns_neuron::Args as ManageSnsNeuronArgs;
 pub use gldt_stake_api_canister::manage_sns_neuron::Response as ManageSnsNeuronResponse;
 use ic_cdk::query;
 use ic_cdk::update;
-use sns_governance_canister::types::{manage_neuron::Command, ManageNeuron};
+use sns_governance_canister::types::{
+    manage_neuron::Command, manage_neuron_response, ManageNeuron,
+};
 use tracing::{error, info};
 use types::CanisterId;
 
@@ -16,6 +18,8 @@ async fn manage_sns_neuron_validate(args: ManageSnsNeuronArgs) -> Result<String,
     serde_json::to_string_pretty(&args).map_err(|_| "invalid payload".to_string())
 }
 
+/// Runs a command on one of the canister's neurons. Traps when the command fails, so a proposal
+/// that calls this method fails with it instead of reporting success.
 #[update(guard = "caller_is_governance_principal")]
 #[trace]
 async fn manage_sns_neuron(args: ManageSnsNeuronArgs) -> ManageSnsNeuronResponse {
@@ -28,7 +32,7 @@ async fn manage_sns_neuron(args: ManageSnsNeuronArgs) -> ManageSnsNeuronResponse
             });
             ManageSnsNeuronResponse::Success(ok)
         }
-        Err(err) => ManageSnsNeuronResponse::InternalError(err),
+        Err(err) => ic_cdk::trap(err),
     }
 }
 
@@ -43,19 +47,26 @@ pub(crate) async fn manage_sns_neuron_impl(
     };
 
     match sns_governance_canister_c2c_client::manage_neuron(canister_id, &args).await {
-        Ok(response) => {
-            info!(
-                "MANAGE NEURON :: Succesfully executed a neuron command: {:?}",
-                response
-            );
-            Ok(("Succesfully executed a neuron command").to_string())
-        }
+        Ok(response) => match response.command {
+            Some(manage_neuron_response::Command::Error(e)) => {
+                error!(
+                    "MANAGE NEURON :: SNS governance refused the command: {:?}",
+                    e
+                );
+                Err(format!("SNS governance refused the command: {e:?}"))
+            }
+            Some(command) => {
+                info!("MANAGE NEURON :: Executed a neuron command: {:?}", command);
+                Ok(format!("{command:?}"))
+            }
+            None => {
+                error!("MANAGE NEURON :: SNS governance returned no command response");
+                Err("SNS governance returned no command response".to_string())
+            }
+        },
         Err(e) => {
-            error!(
-                "MANAGE NEURON :: Failed to executed a neuron command: {:?}",
-                e
-            );
-            Err(("Failed to executed a neuron command: {e:?}").to_string())
+            error!("MANAGE NEURON :: Failed to call SNS governance: {:?}", e);
+            Err(format!("Failed to call SNS governance: {e:?}"))
         }
     }
 }

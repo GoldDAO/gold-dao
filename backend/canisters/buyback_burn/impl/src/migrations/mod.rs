@@ -26,6 +26,8 @@ impl From<ExchangeJobsV0> for ExchangeJobs {
                         destination_account: job.destination_account,
                         constraints: vec![],
                         post_transfer_action: None,
+                        max_slippage_bps: None,
+                        own_timer: None,
                     },
                 )
             })
@@ -48,6 +50,7 @@ impl From<RuntimeStateV0> for RuntimeState {
                 exchange_job_guards: Default::default(),
                 token_swaps: old_state.data.token_swaps.into(),
                 stake_icp_config: Some(StakeIcpConfig::default()),
+                pool_recoveries: Default::default(),
             },
         }
     }
